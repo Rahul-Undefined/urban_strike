@@ -1,3 +1,126 @@
+# v2.19.0 (build 54) — FIRE THAT KILLS, GROUND THAT REMEMBERS, A CITY OF REAL VEHICLES, EXTREME (2026-12-03)
+
+Rahul's five points of 3 December, as one release.
+
+## 1. The parked vehicles are real
+"On all the maps the vehicles which are currently been there needs to be made
+real like the urban big vehicles ... in urban small players cant use the
+vehicles but it should look real ... on all bus stand, roads and everywhere."
+- Every parked vehicle the maps place — 130 on Urban, 42 on Urban Small and
+  Urban Small 2 — was two or three plain boxes on four cylinders. Each is now
+  a model: the parked sedans and buses wear the DRIVING sedan and bus, and
+  the three things nobody drives were built to match them — a panel van, a
+  box lorry (cab, load box, roller door, mirrors on arms) and the police 4x4
+  (white doors, POLICE, light bar, bull bar, spare wheel).
+- Colours: sedans keep the colour each had; vans, lorries and buses now come
+  in several, the same on every screen.
+- Glass on a parked vehicle is dark and solid — nothing is modelled behind
+  it — which is also how you tell at a glance which sedan can be driven.
+- They are still not drivable, on any map. The colliders have not moved: the
+  old boxes are still there, undrawn, on the server and the client alike, so
+  cover, bot pathing and every measurement are what they were
+  (tools/verify-v219.js compares the lists entry for entry, 11,714 on Urban).
+- Cost: each kind is built once at a fifth of a driving model's triangles
+  (1,400-2,000) and drawn instanced, tinted per copy; on Urban the copies are
+  grouped by quarter of the city so the quarters behind you are not drawn.
+  Urban goes from about 303,000 triangles to about 531,000 with every
+  vehicle in view. Shadows from parked vehicles are off on the two lowest
+  quality tiers.
+
+## 2. Fire, the mine, and marks that stay
+"make similar ones for mines blast and mortal fire ... the fire should be real
+and damaging on all the modes. Mine should be a huge blast where the land
+should show a crack and it should be there on the entire time just like the
+blood stain, same fire should leave a mark for the entire map."
+- FIRE DAMAGE WAS BROKEN, in every mode, and nobody had reported it. A
+  molotov's fire hurt only while its thrower's client kept sending a claim
+  every 0.45 s: 6 a tick, soaked by a vest, 66 of 100 if you stood in it for
+  the whole five seconds — and nothing at all once the thrower died.
+- Now the fire is the server's. The thrower's client says once where the
+  bottle broke; the server lights it and burns everyone standing in it: 95
+  to whoever the bottle breaks on, then 32 a second for 6 s (15 a tick).
+  Through vests and shields. The thrower's own feet included. It goes on
+  burning if the thrower dies. Standing in it is death in about 3 s; running
+  out of it costs 15-45. Your own side walks through it (friendly fire is
+  off for every weapon). Riders in a vehicle are not burnt.
+- One bottle thrown is one fire: a client cannot light fires it did not
+  throw, and a client's own damage claim for a molotov is no longer a hit.
+- A bottle that breaks on a wall sets fire to the ground at the foot of it.
+- What it looks like: tongues of flame that start wide and bright, rise,
+  narrow and cool; white-yellow heat at the base; dark smoke leaning with the
+  wind and still rising after the flames are out; embers; the ground lit
+  orange; a line at the edge of what will burn you; a splash of fire when
+  the bottle breaks. The flamethrower's 20 m fire zone and a burning wreck
+  are drawn the same way. (They were orange squares.)
+- THE MINE is now the biggest blast in the game — the v2.18 fireball at its
+  largest — and it brings the ground up: a column of earth, clods you can
+  watch land, dust rolling out. Its kill radius is unchanged (3.2 m).
+- MARKS. A mine leaves a CRACK — a pit, fractures running out and forking,
+  broken plates, rubble. A fire leaves a BURN — molotov, fire zone, wreck.
+  Both stay for the whole match, are in the same place on every screen and
+  are sent to anyone who joins late, exactly like the blood. One mesh for
+  all of them. Up to 220 a match.
+
+## 3. Kills by blast on the scorecard
+"the score card at the end should show the kpi for killed by blast just like
+mines."
+- A BLAST column beside MINES on the end scorecard, in every mode: kills by
+  frag, rocket, C4 and the two drones. Mines keep their own column; fire is
+  neither. A vehicle blown up with people in it counts for whoever blew it
+  up.
+- A DEMOLITION card beside MINEFIELD: who got the most.
+
+## 4. Bot Ops · Extreme
+"Create a bot mode, which should be extreme where bot will also add mines,
+throw grenades."
+- A third setup under Bot Ops, on the same three maps with the same kit for
+  the squad (8 frags, 10 mines).
+- Sharper than Hard at everything: quicker to notice and to settle, miss
+  less, remember you for 26 s, tell each other almost at once, four may fire
+  at one of you, heavier vests.
+- FRAGS. Two a life. Thrown at a player they have lost sight of, or who is
+  standing still, 9-34 m away, only along an arc that is clear of the map.
+  Never two at one player inside 5 s. The player it will land near gets a
+  red banner: GRENADE · GET BEHIND COVER. A bot's frag is HALF a player's:
+  it kills inside 10 m and wounds to 25 m on Urban (a player's: 20 and 50),
+  a quarter through cover.
+- MINES. Two a life, laid on the ground they patrol and hold: never within
+  9 m of another, never with a player within 16 m, and at most 16 on Urban,
+  10 on Urban Small, 5 on Killhouse. Operators walk over them; your frags
+  and EMP clear them.
+- In a four-minute run against one player on Urban Small: 5 frags thrown,
+  6 mines laid. Medium and Hard are bit for bit what they were.
+
+## 5. Bot Ops has its own staging area and its own ending
+"Bot mode when selected should show different staging area and also ending
+animation."
+- Choosing Bot Ops turns the lobby into a BRIEFING: its own colour (yellow,
+  orange or red by difficulty), a radar sweeping behind the panels, an
+  OPERATION BRIEFING tag, and a THREAT BRIEFING panel — a three-step threat
+  meter, the head count for the squad as it stands, what they carry, how
+  they fight, what you carry, how it is won. One roster (STRIKE TEAM). The
+  button reads LAUNCH OPERATION.
+- Gone from that screen: the line that called it "Team Battle · 3 v 3", the
+  boxes to rename the two teams, the empty COBALT roster, the shuffle button.
+- A Bot Ops match ends on a DEBRIEF before the scoreboard: black glass, the
+  verdict stamped on it (MISSION COMPLETE / MISSION FAILED / STALEMATE), a
+  tally counting in — hostiles down, operators lost, kills by blast, kills by
+  mine — and the two sides' kills on one bar. About four seconds, then it
+  lifts off the scoreboard. Every other mode ends as it did.
+
+## Checks
+- New gate tools/verify-v219.js: 87 checks, including a real molotov on a
+  real server and somebody joining after it.
+- Updated for intended changes: verify-botmode (three difficulties),
+  verify-fullmap (the new mode), verify-endscreen (the BLAST column and
+  card), verify-v218 (one more caller), verify-scope (Marks),
+  verify-bandwidth (budget).
+- test.js: the old molotov check (a client's 500-point claim clamped to 95)
+  is replaced by three for the new rule — a claim does nothing, an unthrown
+  fire lights nothing, a thrown one burns at the server's rate. 365 pass.
+- The gate caught two of my own mistakes before you could: fire had been
+  wired as an instant kill, and Extreme's extra dice had shifted Hard's.
+
 # v2.18.0 (build 53) — WHAT YOU SEE: THE BLAST, THE VEHICLES, GETTING IN — AND GRENADES AGAINST A HULL (2026-11-27)
 
 The three points of Rahul's ten that are pictures (7, 9, 10), and the rule he

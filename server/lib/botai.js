@@ -74,8 +74,23 @@ module.exports = function initBotAI(ctx) {
               scopeMul: 0.45, snipeSettle: 650, moveMul: 1.0, cover: 0.85, peek: 0.55, retreatHp: 40, flankK: 1.0,
               crouchK: 1.0, strafe: [450, 1000], maxShooters: 3, armorP: 1.0, vest: 2, vestUp: 0.35, helm: 2, helmP: 1.0, pool: 'all',
               intelMs: 15000, intelErr: 10, reach: 1.7,
+              count: (h) => Math.min(12, 4 + 2 * h) },
+    /* ===== v2.19 - EXTREME =====
+       Rahul: "Create a bot mode, which should be extreme where bot will also
+       add mines, throw grenades." Sharper than Hard in every behaviour — they
+       notice sooner, settle faster, miss less, share what they see almost at
+       once, and four may fire at one player — and `ordnance` names the frags
+       and mines they carry (CFG.BOTOPS.ordnance, used by ordnance() below).
+       `elite` is what Hard and Extreme have in common. Still true: a bullet
+       does what a bullet does; difficulty is behaviour and kit. */
+    extreme: { label: 'EXTREME', react: [170, 300], turn: 12, err: 0.015, tau: 260, fov: 1.35, view: 115, detect: 2.8, flinch: 1.15,
+              memory: 26000, commsMs: 450, hearErr: 0.04, hurtErr: 1.5, headPct: 0.3, burst: [5, 10], pause: [110, 280],
+              scopeMul: 0.38, snipeSettle: 520, moveMul: 1.03, cover: 0.9, peek: 0.65, retreatHp: 45, flankK: 1.2,
+              crouchK: 1.0, strafe: [380, 850], maxShooters: 4, armorP: 1.0, vest: 2, vestUp: 0.7, helm: 2, helmP: 1.0, pool: 'all',
+              intelMs: 10000, intelErr: 6, reach: 1.9, elite: true, ordnance: 'extreme',
               count: (h) => Math.min(12, 4 + 2 * h) }
   };
+  PROFILES.hard.elite = true;
   /* ---------------- playing styles ---------------- */
   const PERSONAS = {
     rusher:   { label: 'Rusher',   ideal: [4, 12],   aggression: 0.95, flank: 0.3,  hold: 0,   crouch: 0.05, sprint: 1.0,
@@ -117,7 +132,7 @@ module.exports = function initBotAI(ctx) {
       id: 'bot_' + room.code + '_' + (S.seq++), name: name, bot: true, botStyle: per.label,
       joinOrder: 100000 + idx, color: '#d2553f', team: S.team, teamLocked: true, token: '', connected: true,
       kills: 0, deaths: 0, assists: 0, damage: 0, streak: 0, bestStreak: 0, ping: 0, ready: true,
-      mineKills: 0, mineIssued: 0, mines: 0, hp: P.hp, armorLvl: 0, armorDur: 0, helmLvl: 0, helmDur: 0, helmStops: 0,
+      mineKills: 0, blastKills: 0, mineIssued: 0, mines: 0, hp: P.hp, armorLvl: 0, armorDur: 0, helmLvl: 0, helmDur: 0, helmStops: 0,
       alive: false, protUntil: 0, att: { sight: null, muzzle: null, mag: null }, exW: {}, rd: {},
       pos: [0, HALF[0], 0], ry: 0, rx: 0, crouch: 0, mv: 0, wp: 0, ln: 0, lastShotAt: {}, history: [], respawnAt: 0,
       ai: { per: per, idx: idx, phase: rnd() * 6.28, known: new Map(), x: 0, z: 0, feet: 0, yaw: 0, pitch: 0 }
@@ -130,6 +145,10 @@ module.exports = function initBotAI(ctx) {
   function resetLife(room, S, bot) {
     const A = bot.ai, nav = S.nav, prof = S.prof;
     A.wpn = loadout(A.per, prof); A.cur = 0; A.mag = {}; A.wpn.forEach(w => { A.mag[w] = wdef(w).mag || 1; });
+    /* v2.19: what an Extreme operator carries this life, and not before it has been alive a few seconds */
+    /* (the waits are drawn only for a side that HAS ordnance: Medium and Hard make exactly the draws they made in v2.18) */
+    A.frags = S.ord && S.ord.frag ? S.ord.frag.frags : 0; A.fragAt = A.frags ? now() + rand(4000, 9000) : 0;
+    A.mineStock = S.ord && S.ord.mine ? S.ord.mine.mines : 0; A.mineAt = A.mineStock ? now() + rand(6000, 20000) : 0;
     A.reloadUntil = 0; A.swapUntil = 0; A.nextShotAt = 0; A.burstLeft = 0; A.pauseUntil = 0; A.shotsInBurst = 0;
     A.known.clear(); A.target = null; A.onTargetSince = 0; A.reactAt = 0; A.mode = 'patrol'; A.path = null; A.pi = 0;
     A.pending = null; A.holdUntil = 0; A.coverUntil = 0; A.strafeAt = 0; A.strafeDir = rnd() < 0.5 ? 1 : -1; A.wantCrouch = 0;
@@ -183,8 +202,9 @@ module.exports = function initBotAI(ctx) {
   function onMatchStart(room) {
     if (!isBotMode(room.settings.mode)) { room._bots = null; return; }
     removeBots(room);
-    const diff = modeOf(room).bots === 'hard' ? 'hard' : 'medium';
+    const diff = PROFILES[modeOf(room).bots] ? modeOf(room).bots : 'medium';
     const S = room._bots = { ready: false, list: [], seq: 1, nameSeed: (rnd() * 97) | 0, prof: PROFILES[diff], diff: diff,
+      ord: (CFG.BOTOPS && CFG.BOTOPS.ordnance && CFG.BOTOPS.ordnance[PROFILES[diff].ordnance]) || null, pending: [], fragOn: {},   /* v2.19: frags and mines (ordnance) */
       team: (CFG.activeTeams(room.settings.mode) || ['a', 'b'])[1] || 'b', tickN: 0, intel: null, shooters: new Map(), focus: {}, hot: null, nav: null };
     Nav.ensure(room.settings.map || 'urban', (nav) => {
       if (room._bots !== S || room.state !== 'playing') return;
@@ -640,7 +660,7 @@ module.exports = function initBotAI(ctx) {
       else if (A.cur === 1 && d > 26 && A.mag[A.wpn[0]] > 0) swap(bot, A, 0, t);
     }
     if (!A.onTargetSince) A.onTargetSince = t;
-    if (A.mag[wn] <= 0 && !A.reloadUntil) { A.reloadUntil = t + (w.reload || 2) * 1000 * (prof === PROFILES.medium ? 1.1 : 1); A.thinkAt = 0; return; }
+    if (A.mag[wn] <= 0 && !A.reloadUntil) { A.reloadUntil = t + (w.reload || 2) * 1000 * (prof.elite ? 1 : 1.1); A.thinkAt = 0; return; }
     if (A.reloadUntil || t < A.swapUntil || t < A.reactAt || t < A.pauseUntil) return;
     if (e.protUntil && e.protUntil > t) return;                       // spawn protection is respected
     if (Math.abs(dy) > 0.14) return;                                  // not on him yet
@@ -728,7 +748,7 @@ module.exports = function initBotAI(ctx) {
     S.intel = { x: fx, y: fy, z: fz, t: t };
     const near = S.list.filter(b => b.alive && b.ai.per.hold < 0.9 && b.ai.mode !== 'cover')
       .sort((a, b) => Math.hypot(a.ai.x - fx, a.ai.z - fz) - Math.hypot(b.ai.x - fx, b.ai.z - fz))
-      .slice(0, S.prof === PROFILES.hard ? 3 : 2);
+      .slice(0, S.prof.elite ? 3 : 2);
     near.forEach(b => {
       const kk = know(b.ai, h.id); if (kk.vis) return;
       kk.x = fx + gauss() * 3; kk.z = fz + gauss() * 3; kk.y = fy; kk.t = t;
@@ -736,6 +756,118 @@ module.exports = function initBotAI(ctx) {
       b.ai.thinkAt = 0;
     });
   }
+  /* ===== v2.19 - ORDNANCE: AN EXTREME OPERATOR'S FRAGS AND MINES =====
+     Rahul: "bot will also add mines, throw grenades."
+
+     A FRAG is decided, thrown and resolved here, on the server: nobody's
+     client owns an operator. The throw is an arc worked out to land on the
+     chosen point at a chosen moment under the same gravity the clients fly
+     grenades with (12 m/s2); it is tried only if that arc is clear of the map,
+     so what every client draws from the ordinary 'throw' message — a grenade
+     in the air, and a blast when its fuse runs out — is where and when the
+     server applies the damage. The damage is the game's own frag rule
+     (kill radius, outer band, a quarter through cover, riders shielded by
+     their vehicle, enemy mines in reach destroyed), scaled by ordnance.frag.
+
+     WHEN. An operator that knows roughly where its target is — seen in the
+     last few seconds, 9 to 34 m off — and has either lost sight of them (the
+     frag is how you get somebody out from behind a wall) or sees them standing
+     still. Rationed three ways: so many a life, a wait between one operator's
+     throws, and a wait between any two thrown at the same player.
+
+     A MINE is laid through the ordinary Mines.place, at the operator's feet,
+     while it is walking a patrol with nobody to fight: so the mines end up on
+     the routes operators use, which are the routes players use. Never near
+     another mine, never with a player close enough to simply set it off, and
+     no more on the map than ordnance.mine.cap. An operator's mines are its
+     side's: operators walk over them; a player's frag or EMP clears them. */
+  const GRAV = 12;                                      // the clients' grenade gravity (weapons/system.js)
+  function arcClear(nav, o, v, T) {
+    let px = o[0], py = o[1], pz = o[2];
+    for (let i = 1; i <= 8; i++) {
+      const s = T * i / 8 * (i === 8 ? 0.96 : 1);       // the last sample stops just short of the ground it lands on
+      const x = o[0] + v[0] * s, y = o[1] + v[1] * s - 0.5 * GRAV * s * s, z = o[2] + v[2] * s;
+      if (!Nav.los(nav, px, py, pz, x, y, z)) return false;
+      px = x; py = y; pz = z;
+    }
+    return true;
+  }
+  function throwFrag(room, S, bot, A, t, k, e) {
+    const F = S.ord.frag, nav = S.nav;
+    const o = [A.x, eyeOf(bot) + 0.15, A.z];
+    const p = [k.x + gauss() * F.err, k.y + 0.12, k.z + gauss() * F.err];
+    const d = Math.hypot(p[0] - o[0], p[2] - o[2]);
+    for (const lob of [1, 1.4]) {                       // a flat throw, then a high one over whatever is in the way
+      const T = (0.9 + d / 22) * lob;
+      const v = [(p[0] - o[0]) / T, (p[1] - o[1]) / T + 0.5 * GRAV * T, (p[2] - o[2]) / T];
+      if (!arcClear(nav, o, v, T)) continue;
+      A.frags--; A.fragAt = t + rand(F.every[0], F.every[1]); S.fragOn[e.id] = t;
+      A.pauseUntil = Math.max(A.pauseUntil || 0, t + 650);   // an arm that is throwing is not firing
+      io.to(room.code).emit('throw', { id: bot.id, type: 'frag', o: o, v: v, f: T });
+      S.pending.push({ at: t + T * 1000, p: p, by: bot.id, team: bot.team });
+      /* whoever it is going to land on is told, as a shout would tell them */
+      const spec = CFG.fragSpecFor ? CFG.fragSpecFor(room.settings.map || 'urban') : CFG.THROWS.frag, killR = (spec.killRadius || spec.radius) * F.kill;
+      for (const h of room.players.values()) {
+        if (h.bot || !h.alive || h.team === bot.team || h.connected === false) continue;
+        if (Math.hypot(h.pos[0] - p[0], h.pos[2] - p[2]) <= killR + 3) io.to(h.id).emit('toast', { msg: 'GRENADE \u00b7 GET BEHIND COVER', bad: true });
+      }
+      return true;
+    }
+    return false;
+  }
+  function resolveFrags(room, S, t) {
+    const F = S.ord ? S.ord.frag : null, nav = S.nav;
+    for (let i = S.pending.length - 1; i >= 0; i--) {
+      const g = S.pending[i];
+      if (t < g.at) continue;
+      S.pending.splice(i, 1);
+      if (!F) continue;
+      const spec = CFG.fragSpecFor ? CFG.fragSpecFor(room.settings.map || 'urban') : CFG.THROWS.frag;
+      const killR = (spec.killRadius || spec.radius) * F.kill, outR = spec.radius * F.outer, p = g.p;
+      const by = room.players.get(g.by) || { id: g.by, team: g.team };
+      /* a vehicle beside it takes it on the hull, and whoever is aboard takes nothing (v2.18) */
+      const aboard = new Set();
+      if (ctx.riding) for (const h of room.players.values()) if (h.alive && ctx.riding(room, h.id)) aboard.add(h.id);
+      if (ctx.vehBlast) ctx.vehBlast(room, by, p, 'frag');
+      if (ctx.mineBlast) ctx.mineBlast(room, by, p, killR);
+      for (const h of room.players.values()) {
+        if (h.bot || !h.alive || h.team === g.team || h.connected === false || aboard.has(h.id)) continue;
+        const d = Math.hypot(h.pos[0] - p[0], h.pos[1] - p[1], h.pos[2] - p[2]);
+        if (d > outR) continue;
+        let dmg = d <= killR ? spec.dmg : (spec.outerDmg || spec.dmg * (1 - d / outR));
+        if (!Nav.los(nav, p[0], p[1] + 0.25, p[2], h.pos[0], h.pos[1], h.pos[2])) dmg *= 0.25;
+        if (dmg > 1) ctx.applyDamage(room, h, dmg, g.by, 'frag', false, dmg >= spec.dmg - 0.5);
+      }
+    }
+  }
+  function ordnance(room, S, bot, A, t) {
+    const O = S.ord, F = O.frag, M = O.mine;
+    if (F && A.frags > 0 && t >= (A.fragAt || 0)) {
+      A.fragAt = t + 700;                               // looked; look again shortly (a throw sets its own, longer wait)
+      const k = A.target && A.known.get(A.target), e = A.target && room.players.get(A.target);
+      if (k && e && e.alive && !e.bot && t - k.t < 3500 && t - (S.fragOn[e.id] || 0) > F.gap && t >= (e.protUntil || 0)) {
+        const d = Math.hypot(k.x - A.x, k.z - A.z);
+        if (d >= F.range[0] && d <= F.range[1] && Math.abs(k.y - A.feet) < 9) {
+          const still = Math.hypot(k.vx || 0, k.vz || 0) < 1.2;
+          if (!k.vis ? rnd() < 0.6 : (still ? rnd() < 0.22 : rnd() < 0.05)) { if (throwFrag(room, S, bot, A, t, k, e)) return; }
+        }
+      }
+    }
+    if (M && A.mineStock > 0 && t >= (A.mineAt || 0)) {
+      A.mineAt = t + 2500;
+      if ((A.mode !== 'patrol' && A.mode !== 'hold') || A.target || !ctx.minePlace) return;
+      const map = room.settings.map || 'urban', cap = (M.cap && M.cap[map]) || 8, mines = room.mines || [];
+      let mine = 0;
+      for (const m of mines) { if (m.team === bot.team) mine++; if (Math.hypot(m.x - A.x, m.z - A.z) < M.spacing) return; }
+      if (mine >= cap || Nav.isStair(S.nav, A.x, A.z, A.feet)) return;
+      for (const h of room.players.values()) if (!h.bot && h.alive && Math.hypot(h.pos[0] - A.x, h.pos[2] - A.z) < M.clear) return;
+      bot.mines = 1;
+      const r = ctx.minePlace(room, bot, [bot.pos[0], bot.pos[1], bot.pos[2]]);
+      bot.mines = 0;
+      if (r && r.ok) { A.mineStock--; A.mineAt = t + rand(M.every[0], M.every[1]); }
+    }
+  }
+
   function tick(room, dt) {
     const S = room._bots; if (!S || !S.ready || room.state !== 'playing') return;
     const t = now(); S.tickN++;
@@ -744,6 +876,7 @@ module.exports = function initBotAI(ctx) {
     const focus = {}; for (const b of S.list) if (b.alive && b.ai.target) focus[b.ai.target] = (focus[b.ai.target] || 0) + 1;
     S.focus = focus;
     scout(room, S, t);
+    if (S.pending.length) resolveFrags(room, S, t);   /* v2.19: an operator's frag goes off where and when the server says */
     for (let i = 0; i < S.list.length; i++) {
       const bot = S.list[i], A = bot.ai;
       if (!bot.alive) {
@@ -754,6 +887,7 @@ module.exports = function initBotAI(ctx) {
         if ((S.tickN + i) % 2 === 0) sense(room, S, bot, A, dt * 2, t);
         if (t >= A.thinkAt) think(room, S, bot, A, t);
         act(room, S, bot, A, dt, t);
+        if (S.ord) ordnance(room, S, bot, A, t);       /* v2.19: Extreme throws frags and lays mines */
       } catch (err) {
         /* one bot's bad tick must never take the match down */
         if (!S.warned) { S.warned = true; console.error('[botai] tick failed:', err && err.stack || err); }
@@ -764,5 +898,6 @@ module.exports = function initBotAI(ctx) {
   }
 
   return { isBotMode, onMatchStart, onMatchEnd, tick, onShot, removeBots, PROFILES, PERSONAS, SQUAD,
-           _resetLife: resetLife, _ensureCount: ensureCount };
+           _resetLife: resetLife, _ensureCount: ensureCount,
+           _throwFrag: throwFrag, _resolveFrags: resolveFrags, _ordnance: ordnance, _arcClear: arcClear };   /* v2.19: the ordnance, for tools/verify-v219.js */
 };

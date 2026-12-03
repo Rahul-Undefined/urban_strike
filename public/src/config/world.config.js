@@ -176,7 +176,15 @@
     bom: { label: 'Bot Ops \u00b7 Medium', vlabel: 'Medium \u00b7 they make mistakes', cat: 'bots', teams: true, teamCount: 2, maxPlayers: 6,
            bots: 'medium', mapAllow: ['urbansmall', 'urban', 'killhouse'], kit: { frags: 8, mines: 10 }, fullMapContacts: false },
     boh: { label: 'Bot Ops \u00b7 Hard', vlabel: 'Hard \u00b7 they hunt as a team', cat: 'bots', teams: true, teamCount: 2, maxPlayers: 6,
-           bots: 'hard', mapAllow: ['urbansmall', 'urban', 'killhouse'], kit: { frags: 8, mines: 10 }, fullMapContacts: false }
+           bots: 'hard', mapAllow: ['urbansmall', 'urban', 'killhouse'], kit: { frags: 8, mines: 10 }, fullMapContacts: false },
+    /* ===== v2.19 - BOT OPS - EXTREME =====
+       Rahul: "Create a bot mode, which should be extreme where bot will also
+       add mines, throw grenades." The operators of this mode are sharper than
+       Hard's (server/lib/botai.js, PROFILES.extreme) and carry what you carry:
+       frags they throw at where they think you are, and mines they leave on
+       the routes they walk. How often and how much: BOTOPS.ordnance below. */
+    box: { label: 'Bot Ops \u00b7 Extreme', vlabel: 'Extreme \u00b7 they throw frags and lay mines', cat: 'bots', teams: true, teamCount: 2, maxPlayers: 6,
+           bots: 'extreme', mapAllow: ['urbansmall', 'urban', 'killhouse'], kit: { frags: 8, mines: 10 }, fullMapContacts: false }
   };
   /* ===== v2.17 - HOW MANY OPERATORS ARE ON THE MAP AT ONCE =====
      Rahul: "In urban big map bot should be 20-25 at a given time to make it
@@ -190,7 +198,32 @@
        urban       20, 21 ... 25 with a full squad of six
        urbansmall  8, 10, 12
        killhouse   6, 7, 8 */
-  var BOTOPS = { count: { urban: [20, 25, 1], urbansmall: [8, 12, 2], killhouse: [6, 8, 1] } };
+  var BOTOPS = { count: { urban: [20, 25, 1], urbansmall: [8, 12, 2], killhouse: [6, 8, 1] },
+    /* ===== v2.19 - WHAT AN EXTREME OPERATOR CARRIES, AND HOW IT USES IT =====
+       FRAGS. Thrown at where the operator believes its target is — mostly when
+       it has lost sight of them behind cover, sometimes at one standing still.
+       The frag is the game's own (CFG.fragSpecFor), but an operator's is HALF
+       the size of yours: on Urban yours kills to 20 m and halves health to
+       50 m; theirs kills to 10 m and halves to 25 m. With twenty of them on
+       the map and a full-size frag each, nobody would see a second minute.
+       Cover still cuts it to a quarter, a rider's vehicle takes it instead of
+       the rider (v2.18), and the player it is thrown at is warned.
+         frags      a life
+         range      m, nearest and furthest a throw is tried
+         every      ms between one operator's throws
+         gap        ms between ANY two frags thrown at the same player
+         err        m, how far from the believed position it may land
+         kill/outer share of the frag's own two radii
+       MINES. Left where the operator stands while it is patrolling and not in
+       a fight: on the routes operators walk, which are the routes you walk.
+         mines      a life
+         every      ms between one operator's
+         spacing    m, never nearer than this to another mine
+         clear      m, never with a player this near (it would just go off)
+         cap        most the operators' side may have down at once, by map */
+    ordnance: { extreme: {
+      frag: { frags: 2, range: [9, 34], every: [9000, 16000], gap: 5000, err: 2.6, kill: 0.5, outer: 0.5 },
+      mine: { mines: 2, every: [16000, 30000], spacing: 9, clear: 16, cap: { urban: 16, urbansmall: 10, killhouse: 5 } } } } };
 
   /* ===== v1.0j - THE ZONE SCHEDULE =====
      Shared by server (damage) and client (walls, map, HUD), like the train:

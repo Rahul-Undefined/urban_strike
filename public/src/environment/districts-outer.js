@@ -433,6 +433,11 @@ World._buildPart5 = function (T) {
     var VGLASS = M.vGlass, VWHEEL = M.tire, VLF = M.headlight, VLR = M.taillight;
     var RY = ry, CC = Math.cos(ry), SS = Math.sin(ry);
     function OFF(dx, dz) { return [x + dx * CC - dz * SS, z + dx * SS + dz * CC]; }
+    if (World._props) {                 /* v2.19: the hull stays as a collider; what is seen is the sedan (lamps were toward +z) */
+      box(x, 0.55, z, 1.86, 0.62, 4.15, m, { rotY: ry, ghost: true });
+      Vehicles.prop('car', m === M.rust ? 0x7a3b1f : 0x6a7078, x, z, ry + Math.PI, 1, 0.9, 0.914);
+      return;
+    }
     box(x, 0.55, z, 1.86, 0.62, 4.15, m, { rotY: ry });
     box(x, 1.06, z, 1.68, 0.44, 2.05, VGLASS, { rotY: ry, collide: false });
     box(x, 1.31, z, 1.72, 0.08, 2.1, m, { rotY: ry, collide: false });

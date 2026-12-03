@@ -250,6 +250,9 @@ window.__maBoot = (function () {
           <div class="mrow"><b>MOVE</b><span>WASD &middot; SHIFT sprint &middot; C crouch &middot; X prone &middot; Q/E lean</span></div>
           <div class="mrow"><b>FIGHT</b><span>LMB fire &middot; RMB aim &middot; R reload &middot; wheel scope zoom</span></div>
           <div class="mrow"><b>GEAR</b><span>hold G frag &middot; B smoke &middot; F flash &middot; H molotov &middot; V mine</span></div>
+          <div class="mrow"><b>FIRE</b><span>a molotov is 95 to whoever the bottle breaks on, then 32 a second for 6 s to everyone standing in it &mdash; yours too, through vests and shields &middot; it burns on if you die &middot; it leaves the ground burnt for the match</span></div>
+          <div class="mrow"><b>GROUND</b><span>a mine breaks the ground it was in: the crack stays all match, like the blood &middot; so does the burn under every fire and wreck</span></div>
+          <div class="mrow"><b>BOT OPS</b><span>Medium &middot; Hard &middot; Extreme &mdash; Extreme operators throw frags (a red GRENADE banner warns you) and lay mines &middot; the match ends on a debrief &middot; the scorecard counts kills by BLAST and by MINES</span></div>
           <div class="mrow"><b>GUNS</b><span>1-9 select &middot; 9 exclusive loot</span></div>
           <div class="mrow"><b>INTEL</b><span>TAB scoreboard &middot; M full map &middot; compass up top &middot; ESC release cursor</span></div>
           <div class="mrow"><b>VIEW</b><span>P toggles first / third person &middot; scoped aim is always first person</span></div>
@@ -274,6 +277,8 @@ window.__maBoot = (function () {
 
   <!-- OPERATIONS LOBBY — the merged Create Room + Staging Area. -->
   <section class="screen" id="screen-lobby">
+    <!-- v2.19: the Bot Ops staging area's own backdrop — a radar sweeping an empty grid. Shown only while a Bot Ops mode is selected (#screen-lobby.ops). -->
+    <div class="ops-fx" aria-hidden="true"><i class="ops-grid"></i><i class="ops-rings"></i><i class="ops-sweep"></i><i class="ops-scan"></i></div>
     <div class="lobby-shell">
       <header class="lobby-top">
         <button class="btn ghost danger lt-leave" id="btn-leave">&#10094; LEAVE</button>
@@ -282,6 +287,7 @@ window.__maBoot = (function () {
           <b class="container-plate" id="lobby-code">&#183;&#183;&#183;&#183;&#183;</b>
           <button class="btn small" id="btn-copy-code">COPY</button>
         </div>
+        <div class="ops-tag" id="ops-tag"><i></i><span id="ops-tag-text">OPERATION BRIEFING</span></div>   <!-- v2.19: Bot Ops only -->
         <div class="lt-sum" id="lobby-summary">&mdash;</div>
       </header>
 
@@ -320,11 +326,21 @@ window.__maBoot = (function () {
               <div class="ready-text" id="ready-text">0 of 0 ready</div>
             </div>
           </div>
+          <!-- v2.19 THREAT BRIEFING — who the squad is about to fight. Bot Ops only; filled by UI (opsStage). -->
+          <div class="panel ops-brief" id="ops-brief" style="display:none">
+            <div class="panel-head">THREAT BRIEFING <em class="ph-tag" id="ops-level">&mdash;</em></div>
+            <div class="ops-meter" id="ops-meter"><i></i><i></i><i></i></div>
+            <div class="ops-top">
+              <div class="ops-count"><b id="ops-hostiles">0</b><span>HOSTILES<small id="ops-scale"></small></span></div>
+              <div class="ops-pips" id="ops-pips"></div>
+            </div>
+            <div class="ops-rows" id="ops-rows"></div>
+          </div>
         </div>
 
         <!-- RIGHT: theatre intel + the relocated computed roster stats. -->
         <div class="lobby-col intel">
-          <div class="panel">
+          <div class="panel" id="intel-panel">
             <div class="panel-head">THEATRE INTEL</div>
             <div class="intel-map"><b id="intel-map-name">&mdash;</b><span id="intel-map-meta">&mdash;</span></div>
             <div class="intel-chips">
@@ -442,6 +458,8 @@ window.__maBoot = (function () {
 
   <!-- Match end -->
   <div id="end-overlay" class="hidden">
+    <!-- v2.19 THE BOT OPS DEBRIEF — a Bot Ops match ends on this before the scoreboard: the verdict stamped, the tally counted. Filled by UI.showEnd. -->
+    <div class="end-ops hidden" id="end-ops"></div>
     <div class="end-title" id="end-title">MATCH OVER</div>
     <div class="end-sub" id="end-sub"></div>
     <!-- v2.5: the MVP plate — the match's top operator stamped above the board, numbers counting up -->
@@ -452,7 +470,7 @@ window.__maBoot = (function () {
     <div class="end-stage">
       <div class="end-col" id="end-ins-left"></div>
       <div class="end-center">
-        <table class="end-table"><thead><tr><th>OPERATOR</th><th>K</th><th>D</th><th>A</th><th>DMG</th><th>STREAK</th><th>MINES</th><th>K/D</th></tr></thead><tbody id="end-body"></tbody></table>
+        <table class="end-table"><thead><tr><th>OPERATOR</th><th>K</th><th>D</th><th>A</th><th>DMG</th><th>STREAK</th><th>BLAST</th><th>MINES</th><th>K/D</th></tr></thead><tbody id="end-body"></tbody></table>
         <button class="btn btn-primary" id="btn-back-lobby" style="display:none">BACK TO LOBBY</button>
         <div class="hint" id="end-hint">Waiting for host…</div>
       </div>
@@ -526,6 +544,7 @@ window.__maBoot = (function () {
   <script src="src/environment/access.js"></script>
   <script src="src/effects/effects.js"></script>
   <script src="src/effects/blood.js"></script>   <!-- v2.16: the pools left where operators die — one mesh for the whole map -->
+  <script src="src/effects/marks.js"></script>   <!-- v2.19: the crack a mine leaves and the burn a fire leaves — one mesh for the whole map -->
   <script src="src/player/controller.js"></script>
   <script src="src/weapons/viewmodels.js"></script>
   <script src="src/weapons/system.js"></script>

@@ -369,7 +369,7 @@ var Net = (function () {
       UI.updateScoreboard(roster, myIdV, roomCode, remotesPing());
     });
 
-    s.on('toast', function (d) { UI.toast(d.msg); });
+    s.on('toast', function (d) { UI.toast(d.msg, !!(d && d.bad)); });   /* v2.19: `bad` is a warning (an operator's grenade coming in) */
     s.on('playerLeft', function (d) {
       removeRemote(d.id);
       /* v11.0 silent: a reconnect re-keys the seat, and the retirement of the
@@ -549,6 +549,8 @@ var Net = (function () {
       if (!d) return;
       FX.fireZone(d);
       if (AudioSys.fireCrackle) AudioSys.fireCrackle(new THREE.Vector3(d.p[0], d.p[1], d.p[2]), d.dur || 10);
+      try { if (d.mark && window.Marks) Marks.add(d.mark); } catch (e) { /* v2.19: a burn mark is never worth a broken fire */ }
+      if (d.k === 'molotov') return;                 /* v2.19: a molotov's fire is seen and heard; only the 20 m zone is announced */
       if (d.by === myIdV) UI.toast('Fire zone \u00b7 ' + (d.r | 0) + ' m for ' + (d.dur | 0) + ' s');
       else UI.toast('FIRE \u2014 ' + (d.r | 0) + ' m burning', true);
     });
@@ -950,9 +952,10 @@ var Net = (function () {
     socket.on('mineBoom', function (d) {
       Pickups.mineBoom(d.id);
       var mp = new THREE.Vector3(d.x, d.y, d.z);
-      FX.explosion(mp);
-      FX.shake(0.6);
-      AudioSys.explosion(mp);
+      /* v2.19: a mine is the biggest blast there is, it brings the ground up with it, and the ground stays broken */
+      if (FX.mineBlast) FX.mineBlast(mp); else { FX.explosion(mp); FX.shake(0.6); }
+      try { if (d.mark && window.Marks) Marks.add(d.mark); } catch (e) { /* a crack is never worth a broken blast */ }
+      AudioSys.explosion(mp, true);
     });
   }
 
@@ -1281,6 +1284,7 @@ var Net = (function () {
     heliBail: function (cb) { if (socket) socket.emit('heliBail', {}, cb); },         /* v1.0p */
     heliLand: function (cb) { if (socket) socket.emit('heliLand', {}, cb); },         /* v1.0q */
     blast: function (d, cb) { if (socket) socket.emit('blast', d, cb); },              /* v1.0v */
+    burn: function (d, cb) { if (socket) socket.emit('burn', d, cb); },                /* v2.19: where my molotov broke */
     plantBomb: function (p, cb) { if (socket) socket.emit('plantBomb', { p: p }, cb); },
     dropItem: function (d, cb) { if (socket) socket.emit('dropItem', d, cb); },
     droneHit: function (id, dmg) { if (socket) socket.emit('droneHit', { id: id, dmg: dmg }); },

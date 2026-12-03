@@ -28,6 +28,7 @@ var UI = (function () {
       'scoreboard', 'sb-code', 'sb-body',
       'death-overlay', 'death-info', 'death-timer', 'death-title',
       'end-overlay', 'end-title', 'end-sub', 'end-mvp', 'end-body', 'end-ins-left', 'end-ins-right', 'btn-back-lobby', 'end-hint', 'mn-ticker',   /* v2.5: end-mvp, mn-ticker */
+      'ops-brief', 'ops-level', 'ops-meter', 'ops-hostiles', 'ops-scale', 'ops-pips', 'ops-rows', 'ops-tag', 'ops-tag-text', 'end-ops',   /* v2.19: the Bot Ops staging area and debrief */
       'pause-overlay', 'sens-range', 'sens-val', 'vol-range', 'vol-val', 'quality-shadows',
       'btn-resume', 'btn-quit', 'click-to-play', 'toasts', 'loading',
       'announce', 'cook-bar', 'cook-fill', 'att-list',
@@ -327,12 +328,17 @@ var UI = (function () {
          are currently not showing in the staging area just amber and cobalt."
          Empty squads are still listed, because a host needs to see the empty
          slot in order to drag someone into it. */
+      var opsRoster = mode.cat === 'bots';
       CFG.activeTeams(d.settings.mode).forEach(function (t) {
+        /* v2.19: in Bot Ops the other side is the server's — it is in the threat briefing, not an empty team here */
+        if (opsRoster && t !== 'a') return;
         var hdr = document.createElement('li');
         hdr.className = 'hdr t' + t;
         var members = d.players.filter(function (p) { return p.team === t; });
         var tint = (CFG.TEAMS[t] || {}).color || '';
-        if (d.hostId === myId) {
+        if (opsRoster) {
+          hdr.innerHTML = '<span class="ops-squad">STRIKE TEAM</span><em class="tcount">' + members.length + ' / ' + mode.maxPlayers + '</em>';
+        } else if (d.hostId === myId) {
           /* Renaming happens IN PLACE on the team header. Ten sides would need
              ten inputs in the rules panel; here each one sits exactly where it
              already reads, and there is nothing extra to find. */
@@ -387,7 +393,7 @@ var UI = (function () {
     els['btn-start'].disabled = !canStart;
     els['btn-start'].classList.toggle('is-disabled', !canStart);
     els['btn-start'].classList.toggle('is-armed', canStart);
-    els['btn-start'].textContent = counting ? 'LAUNCHING\u2026' : 'START MATCH';
+    els['btn-start'].textContent = counting ? 'LAUNCHING\u2026' : (mode.cat === 'bots' ? 'LAUNCH OPERATION' : 'START MATCH');
 
     var hint;
     if (counting) hint = 'Launch sequence started. Standing by\u2026';
@@ -401,7 +407,7 @@ var UI = (function () {
 
     if (els['btn-shuffle']) {
       els['btn-shuffle'].style.display =
-        (isHost && CFG.activeTeams(d.settings.mode).length >= 2) ? '' : 'none';
+        (isHost && mode.cat !== 'bots' && CFG.activeTeams(d.settings.mode).length >= 2) ? '' : 'none';   /* v2.19: nothing to shuffle in Bot Ops */
     }
     /* v11.0: the bot/backfill rows are gone from the markup along with the
        bot modes (off since v10.9); their guarded sync blocks went with them.
@@ -441,7 +447,12 @@ var UI = (function () {
     var livesN = CFG.livesFor(d.settings.mode);
     if (els['mode-brief']) {
       var tag, line;
-      if (isElim) {
+      if (mBrief.cat === 'bots') {
+        /* v2.19: it said "Team Battle · 3 v 3" — it is one squad against the server's operators */
+        tag = 'Bot Ops';
+        line = '<b>One squad, up to ' + mBrief.maxPlayers + ', against the server\u2019s operators.</b> ' +
+          'More kills than them when the clock runs out wins. Nobody on your side can hurt you.';
+      } else if (isElim) {
         tag = 'Last Stand';
         line = '<b>' + (livesN === 1 ? 'One life' : livesN + ' lives') + '.</b> ' +
           (mBrief.squads ? mBrief.teamCount + ' squads of ' + mBrief.squadSize : 'Everyone for themselves') +
@@ -472,7 +483,8 @@ var UI = (function () {
        a control that exists only because the mode happens to satisfy an old
        shape test. */
     var teamsOn = !!(CFG.MODES[d.settings.mode] && CFG.MODES[d.settings.mode].teams)
-      && sidesN === 2;
+      && sidesN === 2 && mBrief.cat !== 'bots';   /* v2.19: Bot Ops has one side to name, and it is named */
+    try { opsStage(d, mBrief, total); } catch (eOps) { /* the briefing is dressing; the lobby works without it */ }
     if (els['team-name-row']) els['team-name-row'].style.display = teamsOn ? '' : 'none';
     ['a', 'b'].forEach(function (t) {
       var el = els['lobby-team-' + t];
@@ -824,6 +836,9 @@ var UI = (function () {
     var winner = d.players.find(function (p) { return p.id === d.winnerId; });
     var me = d.players.find(function (p) { return p.id === myId; });
     els['end-body'].innerHTML = '';
+    /* v2.19: a Bot Ops match ends on a debrief (opsDebrief, below) and its board waits under it */
+    var opsEnd = null;
+    try { opsEnd = opsDebrief(d); } catch (eDeb) { opsEnd = null; }
     /* ===== v2.5 - THE ANIMATED SCORECARD =====
        The board used to appear with its numbers already on it. Now: every row
        carries a RANK chip and a kill bar (the row's share of the top killer's
@@ -850,7 +865,7 @@ var UI = (function () {
       var kd = p.deaths > 0 ? (p.kills / p.deaths).toFixed(2) : (p.kills > 0 ? p.kills.toFixed(2) : '0.00');
       /* v15.0 (fix 9): MINES column — kills scored with AP mines, a KPI the
          server counts per kill (combat.js) and ships in the roster payload. */
-      tr.innerHTML = '<td><em class="rk r' + Math.min(rankN, 4) + '">' + rankN + '</em><i class="dot" style="background:' + p.color + '"></i>' + p.name + '</td><td>' + p.kills + '</td><td>' + p.deaths + '</td><td>' + (p.assists || 0) + '</td><td>' + (p.damage || 0) + '</td><td>' + (p.bestStreak || p.streak || 0) + '</td><td>' + (p.mineKills || 0) + '</td><td>' + kd + '</td>';
+      tr.innerHTML = '<td><em class="rk r' + Math.min(rankN, 4) + '">' + rankN + '</em><i class="dot" style="background:' + p.color + '"></i>' + p.name + '</td><td>' + p.kills + '</td><td>' + p.deaths + '</td><td>' + (p.assists || 0) + '</td><td>' + (p.damage || 0) + '</td><td>' + (p.bestStreak || p.streak || 0) + '</td><td>' + (p.blastKills || 0) + '</td><td>' + (p.mineKills || 0) + '</td><td>' + kd + '</td>';   /* v2.19: BLAST — kills by frag, rocket, C4 or drone — beside MINES */
       if (p.id === myId) tr.className = 'me';
       els['end-body'].appendChild(tr);
       /* collect the numeric cells for the count-up (td 1..7); a harness without querySelectorAll simply gets no animation */
@@ -863,6 +878,7 @@ var UI = (function () {
       var won = me && me.team === d.winnerTeam;
       els['end-title'].textContent = won ? 'VICTORY' : ('TEAM ' + teamName(d.winnerTeam) + ' WINS');
       els['end-title'].className = 'end-title team-' + d.winnerTeam + (won ? ' win' : '');
+      if (opsEnd) { els['end-title'].textContent = opsEnd.verdict; els['end-title'].className = 'end-title ops-' + opsEnd.cls + (opsEnd.cls === 'won' ? ' win' : ''); }
       /* v8.34: read the sides straight off the payload rather than assuming
          two. Head-to-head keeps its dash; squads list the top three, because a
          ten-way scoreline on one line is noise. */
@@ -892,7 +908,7 @@ var UI = (function () {
         var hdr = document.createElement('tr');
         hdr.className = 'team-hdr t' + t;
         if (!d.players.some(function (p) { return p.team === t; })) return;   // v8.34: skip empty squads
-        hdr.innerHTML = '<td>TEAM ' + teamName(t) + '</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>';
+        hdr.innerHTML = '<td>' + (opsEnd ? (t === 'a' ? 'STRIKE TEAM' : 'HOSTILES') : 'TEAM ' + teamName(t)) + '</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>';   /* nine columns since v2.19 (BLAST) */
         els['end-body'].appendChild(hdr);
         d.players.filter(function (p) { return p.team === t; })
           .sort(function (a, b) { return b.kills - a.kills; }).forEach(row);
@@ -937,6 +953,8 @@ var UI = (function () {
         ' headshot' + (ins.headshots.n === 1 ? '' : 's'));
       if (ins.mineKills) card('MINEFIELD', ins.mineKills.name + ' &middot; ' + ins.mineKills.n +
         ' mine kill' + (ins.mineKills.n === 1 ? '' : 's'), 'hot');   // v15.0 (fix 9)
+      if (ins.blastKills) card('DEMOLITION', ins.blastKills.name + ' &middot; ' + ins.blastKills.n +
+        ' kill' + (ins.blastKills.n === 1 ? '' : 's') + ' by blast', 'hot');   // v2.19
       if (ins.mostDamage) card('MOST DAMAGE', ins.mostDamage.name + ' &middot; ' +
         ins.mostDamage.n);
       if (ins.firstBlood) card('FIRST BLOOD', ins.firstBlood.name + ' \u2192 ' + ins.firstBlood.victim);
@@ -959,6 +977,8 @@ var UI = (function () {
     fill(els['end-ins-left'], L, true);
     fill(els['end-ins-right'], Rr, false);
 
+    /* v2.19: a drawn Bot Ops match has no winning team — it still has a verdict */
+    if (opsEnd && !d.winnerTeam) { els['end-title'].textContent = opsEnd.verdict; els['end-title'].className = 'end-title ops-' + opsEnd.cls; }
     /* v2.5: the MVP plate — top kills (damage breaks a tie); the numbers count up with the board */
     if (els['end-mvp']) {
       var mvp = d.players.slice().sort(function (a, b) { return (b.kills - a.kills) || ((b.damage || 0) - (a.damage || 0)); })[0];
@@ -975,6 +995,13 @@ var UI = (function () {
           for (var mi = 0; mi < mcs.length; mi++) numCells.push({ el: mcs[mi], row: 0, v: mcs[mi].textContent });
         }
       } else { els['end-mvp'].innerHTML = ''; els['end-mvp'].style.display = 'none'; }
+    }
+    if (opsEnd) {
+      /* the board's numbers start as the debrief lifts off it; the debrief's own count in as each is shown */
+      numCells.forEach(function (c) { c.lead = 3700; });
+      opsEnd.cells.forEach(function (c) { numCells.push(c); });
+      if (els['end-sub'] && d.teamKills) els['end-sub'].textContent = 'STRIKE TEAM ' + (d.teamKills.a | 0) + ' \u2013 ' + (d.teamKills.b | 0) + ' HOSTILES' +
+        (d.reason === 'time' ? ' \u00b7 time expired' : d.reason === 'forfeit' ? ' \u00b7 forfeit' : '');
     }
     countUp(numCells);
 
@@ -997,7 +1024,7 @@ var UI = (function () {
       var done = true;
       cells.forEach(function (c) {
         if (c.skip) return;
-        var u = (ts - t0 - LEAD - c.row * STAG) / DUR;
+        var u = (ts - t0 - (c.lead !== undefined ? c.lead : LEAD) - c.row * STAG) / (c.dur || DUR);   /* v2.19: a cell may name its own lead and length (the Bot Ops debrief) */
         if (u < 0) { done = false; return; }
         if (u >= 1) { c.el.textContent = c.v; return; }
         done = false;
@@ -1012,11 +1039,123 @@ var UI = (function () {
     try { if (window.MapArt) MapArt.end(false); } catch (e) { /* v2.13 */ }
     els['end-overlay'].classList.add('hidden');
     els['end-overlay'].classList.remove('animate-in');
+    els['end-overlay'].classList.remove('ops-end');                          // v2.19
+    if (els['end-ops'] && els['end-ops'].classList) { els['end-ops'].classList.add('hidden'); els['end-ops'].innerHTML = ''; }
     if (els['hud-layer']) els['hud-layer'].classList.remove('end-active');   // v8.31.2: give the HUD back
   }
 
   function showPause(on) { els['pause-overlay'].classList.toggle('hidden', !on); }
   function showClickToPlay(on) { els['click-to-play'].classList.toggle('hidden', !on); }
+
+  /* ===== v2.19 - THE BOT OPS DEBRIEF =====
+     Rahul: "Bot mode when selected should show different staging area and
+     also ending animation."
+     A Bot Ops match is a squad against the server, so its ending is a verdict
+     on the squad, not a ladder of players: MISSION COMPLETE if the strike team
+     out-killed the hostiles, MISSION FAILED if not, STALEMATE on a tie. The
+     debrief is built here as one cover over the result screen — the stamp, the
+     tally (hostiles down, operators lost, kills by blast, kills by mine), the
+     two scores on one bar — and CSS plays it and lifts it off the scoreboard
+     (style.css, #end-overlay.ops-end). Returns null for every other mode, and
+     then nothing about the ending changes. */
+  function opsDebrief(d) {
+    var box = els['end-ops'], ov = els['end-overlay'];
+    var mode = CFG.MODES[_mode] || {}, on = mode.cat === 'bots' && !!d.teamKills && !!box;
+    if (ov && ov.classList) ov.classList.toggle('ops-end', !!on);
+    if (!box) return null;
+    if (!on) { if (box.classList) box.classList.add('hidden'); box.innerHTML = ''; return null; }
+    var humans = d.players.filter(function (p) { return !p.bot; });
+    var ours = d.teamKills.a | 0, theirs = d.teamKills.b | 0;
+    var lost = humans.reduce(function (s, p) { return s + (p.deaths | 0); }, 0);
+    var blast = humans.reduce(function (s, p) { return s + (p.blastKills | 0); }, 0);
+    var mines = humans.reduce(function (s, p) { return s + (p.mineKills | 0); }, 0);
+    var cls = ours > theirs ? 'won' : ours < theirs ? 'lost' : 'draw';
+    var verdict = cls === 'won' ? 'MISSION COMPLETE' : cls === 'lost' ? 'MISSION FAILED' : 'STALEMATE';
+    var rgb = cls === 'won' ? '99,217,104' : cls === 'lost' ? '255,59,48' : '255,171,46';
+    var T = OPS_THREAT[mode.bots] || OPS_THREAT.medium;
+    var share = (ours + theirs) > 0 ? Math.round(ours / (ours + theirs) * 100) : 50;
+    if (box.style && box.style.setProperty) { box.style.setProperty('--eo-rgb', rgb); box.style.setProperty('--eo-share', share + '%'); }
+    box.innerHTML =
+      '<div class="eo-tag">BOT OPS · ' + T.label + ' · DEBRIEF</div>' +
+      '<div class="eo-stamp">' + verdict + '</div>' +
+      '<div class="eo-line">' + (cls === 'won' ? 'THE STRIKE TEAM HELD THE FIELD' : cls === 'lost' ? 'THE HOSTILES HELD THE FIELD' : 'NEITHER SIDE BROKE') +
+        (d.reason === 'time' ? ' · TIME EXPIRED' : '') + '</div>' +
+      '<div class="eo-tally">' +
+        '<div class="hot"><b class="eo-n">' + ours + '</b><span>HOSTILES DOWN</span></div>' +
+        '<div><b class="eo-n">' + lost + '</b><span>OPERATORS LOST</span></div>' +
+        '<div><b class="eo-n">' + blast + '</b><span>KILLS BY BLAST</span></div>' +
+        '<div><b class="eo-n">' + mines + '</b><span>KILLS BY MINE</span></div>' +
+      '</div>' +
+      '<div class="eo-bar"><i></i></div>' +
+      '<div class="eo-bar-cap"><span>STRIKE TEAM ' + ours + '</span><span>' + theirs + ' HOSTILES</span></div>';
+    if (box.classList) box.classList.remove('hidden');
+    var cells = [];
+    if (typeof box.querySelectorAll === 'function') {
+      var ns = box.querySelectorAll('.eo-n');
+      for (var i = 0; i < ns.length; i++) cells.push({ el: ns[i], row: 0, v: ns[i].textContent, lead: 1150 + i * 200, dur: 700 });
+    }
+    return { verdict: verdict, cls: cls, cells: cells, ours: ours, theirs: theirs, lost: lost, blast: blast, mines: mines };
+  }
+
+  /* ===== v2.19 - THE BOT OPS STAGING AREA =====
+     Rahul: "Bot mode when selected should show different staging area."
+     Until now choosing Bot Ops changed two dropdowns and nothing else: the
+     same panels, a "TEAM BATTLE · 3 v 3" line that was not true, two boxes to
+     rename teams (one of them the machines), and an empty COBALT roster.
+     Now the room turns into a BRIEFING the moment a Bot Ops mode is picked:
+       - its own look: the amber goes to the threat's colour, a radar sweeps
+         behind the panels, the header says OPERATION BRIEFING
+       - a THREAT BRIEFING panel: how hard (a three-step meter), how many
+         (counted for the squad as it stands — it grows as people join), what
+         they carry, how they fight, what YOU are issued, how it is won
+       - one roster, STRIKE TEAM; nothing to shuffle or rename
+       - the button launches an OPERATION.
+     Everything said here is read from the same config the server uses (the
+     head count, the kit) or states what the difficulty's profile does
+     (server/lib/botai.js PROFILES) — a briefing that lies is worse than none. */
+  var OPS_THREAT = {
+    medium:  { n: 1, label: 'MEDIUM',  col: '#e2b21f', glow: '226,178,31',
+               carry: 'Starter weapons · L1 vests · a few helmets',
+               act: 'Slower to react and to turn · lose your trail after 14 s · take two seconds to pass a contact on' },
+    hard:    { n: 2, label: 'HARD',    col: '#f0762a', glow: '240,118,42',
+               carry: 'Any weapon · L2 vests and helmets',
+               act: 'Quick to react · remember you for 20 s · the whole side knows where you are inside a second · hold cover and flank' },
+    extreme: { n: 3, label: 'EXTREME', col: '#ff3b30', glow: '255,59,48',
+               carry: 'Any weapon · heavy vests, L2 helmets · 2 frags and 2 mines each, every life',
+               act: 'Fastest to react · frags thrown BEHIND your cover · mines laid on the ground they hold · four can fire on one of you' }
+  };
+  var _opsKey = '';
+  function opsStage(d, mode, humans) {
+    var scr = els['screen-lobby'], on = !!mode && mode.cat === 'bots';
+    if (!scr || !scr.classList) return;
+    scr.classList.toggle('ops', on);
+    if (els['ops-brief']) els['ops-brief'].style.display = on ? '' : 'none';
+    var cfgHead = els['cfg-role'] && els['cfg-role'].parentNode, rosHead = els['lobby-count'] && els['lobby-count'].parentNode;
+    if (cfgHead && cfgHead.firstChild && cfgHead.firstChild.nodeType === 3) cfgHead.firstChild.nodeValue = on ? 'MISSION CONFIG ' : 'MATCH CONFIG ';
+    if (rosHead && rosHead.firstChild && rosHead.firstChild.nodeType === 3) rosHead.firstChild.nodeValue = on ? 'STRIKE TEAM ' : 'OPERATORS ';
+    if (!on) { scr.removeAttribute('data-threat'); _opsKey = ''; return; }
+    var T = OPS_THREAT[mode.bots] || OPS_THREAT.medium, map = d.settings.map || 'urbansmall';
+    var n = CFG.botCountFor(map, humans), nMax = CFG.botCountFor(map, mode.maxPlayers);
+    scr.setAttribute('data-threat', mode.bots || 'medium');
+    scr.style.setProperty('--ops', T.col); scr.style.setProperty('--ops-rgb', T.glow);
+    var key = mode.bots + '|' + map + '|' + humans + '|' + n;
+    if (key === _opsKey) return;                     // a lobby push that changed nothing here: leave the animations running
+    _opsKey = key;
+    if (els['ops-tag-text']) els['ops-tag-text'].textContent = 'OPERATION BRIEFING · THREAT ' + T.label;
+    if (els['ops-level']) els['ops-level'].textContent = T.label;
+    if (els['ops-meter']) { var segs = els['ops-meter'].children; for (var i = 0; i < segs.length; i++) segs[i].className = i < T.n ? 'on' : ''; }
+    if (els['ops-hostiles']) els['ops-hostiles'].textContent = n;
+    if (els['ops-scale']) els['ops-scale'].textContent = n < nMax ? 'against ' + humans + ' of you · up to ' + nMax + ' with a full squad' : 'against ' + humans + ' of you';
+    if (els['ops-pips']) { var pips = ''; for (var k = 0; k < n; k++) pips += '<i style="animation-delay:' + (k * 45) + 'ms"></i>'; els['ops-pips'].innerHTML = pips; }
+    var kit = mode.kit || {}, issue = [];
+    if (kit.frags) issue.push(kit.frags + ' frags');
+    if (kit.mines) issue.push(kit.mines + ' mines');
+    var rows = [['THEY CARRY', T.carry], ['THEY FIGHT', T.act],
+                ['YOU CARRY', (issue.length ? issue.join(' · ') + ' a life · ' : '') + 'the loadout you spawn with'],
+                ['IT IS WON', 'on kills: yours against theirs when the clock runs out · they respawn, so do you']];
+    if (mode.bots === 'extreme') rows.splice(2, 0, ['WARNING', 'a red GRENADE banner means one is in the air at you · they mine the ground they hold: look down before you run in']);
+    if (els['ops-rows']) els['ops-rows'].innerHTML = rows.map(function (r) { return '<div class="ops-row' + (r[0] === 'WARNING' ? ' warn' : '') + '"><b>' + r[0] + '</b><span>' + r[1] + '</span></div>'; }).join('');
+  }
 
   function toast(msg, isErr) {
     var t = document.createElement('div');

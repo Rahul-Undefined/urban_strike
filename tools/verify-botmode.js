@@ -63,7 +63,8 @@ const botsIn = (G) => ((G.lobby && G.lobby.players) || []).filter(p => p.bot);
 
 (async function main() {
   console.log('--- 1. the mode ---');
-  ok(CFG.modesInCat('bots').join(',') === 'bom,boh' && CFG.MODE_CATS.some(c => c.id === 'bots'), 'a Bot Ops category with Medium and Hard');
+  /* v2.19: and Extreme (tools/verify-v219.js is where its frags and mines are measured) */
+  ok(CFG.modesInCat('bots').join(',') === 'bom,boh,box' && CFG.MODE_CATS.some(c => c.id === 'bots'), 'a Bot Ops category with Medium, Hard and Extreme');
   const G = await play({ mode: 'bom', map: 'kasbah' });
   ok(G.lobby && G.lobby.settings.mode === 'bom' && G.lobby.settings.map === 'urbansmall', 'asked for Kasbah, the room is on Urban Small — Bot Ops plays on its own maps [' + (G.lobby && G.lobby.settings.map) + ']');
   ok(botsIn(G).length === 0, 'no operators in the staging area');

@@ -242,14 +242,20 @@ const { initPickups, pickupList, tryCollect, respawnPickups,
 const BotNav = require('./server/lib/botnav.js')({ CFG, Bots });
 const BotAI = require('./server/lib/botai.js')({ CFG, io, now, Nav: BotNav, Rooms,
   applyDamage: (...a) => applyDamage(...a), weaponServerDamage: (...a) => weaponServerDamage(...a),
-  spawnPlayer: (r, p) => spawnPlayer(r, p) });
+  spawnPlayer: (r, p) => spawnPlayer(r, p),
+  /* v2.19 (Extreme): an operator's frag and mine go through the same rules a player's do. Late-bound:
+     Mines and Vehicles are made further down this file. */
+  minePlace: (room, p, pos) => Mines.place(room, p, pos), mineBlast: (room, by, pos, r) => Mines.blast(room, by, pos, r),
+  riding: (room, id) => Vehicles.riding(room, id), vehBlast: (room, by, pos, kind) => Vehicles.blastAt(room, by, pos, kind) });
 /* ===== v2.13 - VEHICLES (Urban) =====
    The server owns which vehicles exist, their health and who sits where; the
    driver's client drives. See server/lib/vehicles.js. Late-bound applyDamage
    for the same reason as BotAI above. */
+const Marks = require('./server/lib/marks.js');   /* v2.19: what a mine and a fire leave on the ground, for the whole match */
 const Blood = require('./server/lib/blood.js');   /* v2.16: where people died — one short list a match, carried on the death event */
 const Vehicles = require('./server/lib/vehicles.js')({ CFG, io, now, modeInfo: (r) => modeInfo(r),
-  applyDamage: (...a) => applyDamage(...a) });
+  applyDamage: (...a) => applyDamage(...a),
+  mark: (room, pos, kind, size) => Marks.add(room, pos, kind, size) });   /* v2.19: a wreck burns, and a fire marks the ground */
 const Combat = require('./server/lib/combat.js')({ io, now, modeInfo, pushLobby,
   vehShield: (room, victim) => Vehicles.shields(room, victim),   /* v2.13: a tank's crew is behind armour */
   endMatch: (...a) => endMatch(...a),
@@ -264,7 +270,8 @@ const { weaponServerDamage, applyDamage, positionPlausible, fireRateOk } = Comba
 const Mines = require('./server/lib/mines.js')({ io, now, applyDamage: (...a) => applyDamage(...a), modeInfo,
   /* v2.18: a mine by a vehicle hits the hull, not the people in it */
   riding: (room, id) => Vehicles.riding(room, id),
-  vehBlast: (room, by, pos, kind) => Vehicles.blastAt(room, by, pos, kind) }); // code -> room
+  vehBlast: (room, by, pos, kind) => Vehicles.blastAt(room, by, pos, kind),
+  mark: (room, pos, kind, size) => Marks.add(room, pos, kind, size) }); // code -> room
 /* v10.10 NUKE KILLSTREAK — killhouse only. Server-authoritative for the same
    reason as the strike drone: the client is told it HAS one and asked WHERE to
    put it, never whether it has one. See server/lib/nuke.js. */
@@ -285,7 +292,8 @@ const Hazards = require('./server/lib/hazards.js')({ io, now, applyDamage: (...a
   vehWreck: (room, v, cause) => Vehicles.wreck(room, v, null, cause),
   /* v2.18: and C4 beside a vehicle ends it; the riders are the hull's to kill */
   riding: (room, id) => Vehicles.riding(room, id),
-  vehBlast: (room, by, pos, kind) => Vehicles.blastAt(room, by, pos, kind) });   /* v1.0f/r: the moving trains kill what they hit */
+  vehBlast: (room, by, pos, kind) => Vehicles.blastAt(room, by, pos, kind),
+  mark: (room, pos, kind, size) => Marks.add(room, pos, kind, size) });   /* v1.0f/r: the moving trains kill what they hit; v2.19: fire marks the ground */
 /* v10.14: OUTBREAK REMOVED. It shipped in v10.13 having never been run, and it
    did not work: the zombies stood still holding rifles and could not be killed.
 
@@ -448,6 +456,13 @@ function buildInsights(room) {
     if (mk > 0 && (!miner || mk > miner.n)) miner = { n: mk, name: p.name };
   }
   if (miner) out.mineKills = miner;
+  /* v2.19: and the demolition card — who got the most kills by blast (frags, rockets, C4, drones). */
+  let bomber = null;
+  for (const p of room.players.values()) {
+    const bk = p.blastKills | 0;
+    if (bk > 0 && (!bomber || bk > bomber.n)) bomber = { n: bk, name: p.name };
+  }
+  if (bomber) out.blastKills = bomber;
   return out;
 }
 
@@ -620,6 +635,7 @@ function startMatch(room) {
     p.att = { sight: null, muzzle: null, mag: null }; p.exW = {}; p.rd = {};
     p.ready = false; p.mines = CFG.mineStartFor(room.settings.map || 'urban', room.settings.mode); p.lastMolo = {};   /* v2.8: per map; v2.17: and per mode */
     p.mineIssued = 0; p.mineKills = 0;   /* v15.0: fix 8 ration budget, fix 9 KPI — both per match */
+    p.blastKills = 0; p.blastCredit = 0; p.burnCredit = 0;   /* v2.19: the blast KPI, and no explosions owed from the last match */
     /* v9.4: drones are per-MATCH, not per-life. Refilling them on respawn
        would mean an unlimited supply for anybody willing to die. */
     /* v9.5: NOBODY SPAWNS WITH A DRONE. It is crate loot now, so the starting
@@ -666,6 +682,7 @@ function startMatch(room) {
   const heliSnap = Heli.start(room);    /* v1.0l: null unless the map is Urban */
   const vehSnap = Vehicles.start(room); /* v2.13: null unless the map has vehicles */
   Blood.start(room);                    /* v2.16: a new match has a clean floor */
+  Marks.start(room);                    /* v2.19: and unbroken ground */
   io.to(room.code).emit('matchStart', {
     settings: room.settings,
     startedAt: room.startedAt,
@@ -1074,7 +1091,8 @@ io.on('connection', (socket) => {
         zone: room.zone ? room.zone.sched : null,   /* v1.0j */
         heli: Heli.snapshot(room),                  /* v1.0l */
         vehicles: Vehicles.snapshot(room, true),    /* v2.13 */
-        blood: Blood.list(room)                     /* v2.16: every pool so far, for somebody who joins late */
+        blood: Blood.list(room),                    /* v2.16: every pool so far, for somebody who joins late */
+        marks: Marks.list(room)                     /* v2.19: every crack and burn so far, the same way */
       });
       spawnPlayer(room, p);
     }
@@ -1622,6 +1640,7 @@ io.on('connection', (socket) => {
     BotAI.removeBots(room);   /* v2.12: the staging area is for people */
     Vehicles.reset(room);     /* v2.13 */
     Blood.start(room);        /* v2.16 */
+    Marks.start(room);        /* v2.19 */
     cancelCountdown(room);
     Mines.clear(room);
     clearAirdrop(room);
@@ -1630,6 +1649,7 @@ io.on('connection', (socket) => {
       p.assists = 0; p.damage = 0; p.streak = 0; p.ready = false;
       p.mines = 0; p.rd = {}; p.lastMolo = {};
       p.mineIssued = 0; p.mineKills = 0;   /* v15.0 */
+      p.blastKills = 0; p.blastCredit = 0; p.burnCredit = 0;   /* v2.19 */
     }
     io.to(room.code).emit('backToLobby');
     pushLobby(room);
@@ -1764,7 +1784,28 @@ io.on('connection', (socket) => {
     }
     /* v2.18: one relayed frag is one hull-damaging blast, no more (see 'blast') */
     if (d && d.type === 'frag') { const bp = room.players.get(socket.id); if (bp) bp.blastCredit = Math.min(8, (bp.blastCredit | 0) + 1); }
+    /* v2.19: and one relayed molotov is one fire (see 'burn') */
+    if (d && d.type === 'molotov') { const mp = room.players.get(socket.id); if (mp) mp.burnCredit = Math.min(6, (mp.burnCredit | 0) + 1); }
     socket.to(room.code).emit('throw', { id: socket.id, type: d && d.type, o: d && d.o, v: d && d.v });
+  });
+  /* ===== v2.19 - WHERE A MOLOTOV BROKE =====
+     The thrower's client flies the bottle (it has the map; the server does
+     not simulate throws) and says once where it broke. From there the fire is
+     the server's: Hazards.burn lights a zone that burns everybody in it for
+     its whole life, whether or not the thrower is still alive to see it.
+     Paid for with a throw, exactly like a frag's hull damage: no bottle
+     relayed, no fire; and not further off than a bottle can be thrown. */
+  socket.on('burn', (d, cb) => {
+    const ack = typeof cb === 'function' ? cb : () => {};
+    const room = getRoom(socket);
+    if (!room || room.state !== 'playing') return ack({ ok: false });
+    const p = room.players.get(socket.id);
+    if (!p || !d || !Array.isArray(d.p) || d.p.length !== 3) return ack({ ok: false });
+    const pos = d.p.map(Number);
+    if (pos.some(v => !isFinite(v)) || Math.hypot(pos[0] - p.pos[0], pos[2] - p.pos[2]) > 90) return ack({ ok: false });
+    if ((p.burnCredit | 0) <= 0) return ack({ ok: false });
+    p.burnCredit--;
+    ack({ ok: !!Hazards.burn(room, p, pos) });
   });
 
   // Damage claim from the shooting client — validated here.
@@ -1807,10 +1848,7 @@ io.on('connection', (socket) => {
       dmg = Math.max(0, Math.min(CFG.WEAPONS.rocket.dmg, num(d.dmg)));
       pointBlank = dmg >= CFG.WEAPONS.rocket.dmg - 0.5;
     } else if (d.w === 'molotov') {
-      dmg = Math.max(0, Math.min(CFG.THROWS.molotov.dmg, num(d.dmg)));
-      shooter.lastMolo = shooter.lastMolo || {};
-      if (now() - (shooter.lastMolo[d.victim] || 0) < 350) return; // burn-tick throttle
-      shooter.lastMolo[d.victim] = now();
+      return;   /* v2.19: a molotov's fire is the server's now ('burn' -> Hazards.burn); a client's claim for it is not a hit */
     } else if (d.w === 'flamer') {
       /* v1.0b: a flamethrower hit BURNS. Reach is the weapon's own range plus
          the hit tolerance; inside it the victim is a guaranteed kill and a fire

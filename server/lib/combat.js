@@ -99,7 +99,15 @@ function applyDamage(room, victim, dmg, attackerId, weapon, headshot, pointBlank
      cover. Overflow (damage past the shield's remaining hp) continues into
      the normal armour path below. The room is told on every change so every
      client can draw the slab and its state. */
-  if (!pointBlank && (victim.shieldHp | 0) > 0) {
+  /* ===== v2.19 - FIRE IS NOT STOPPED BY A PLATE =====
+     A molotov's fire (the bottle breaking on you, and every tick of standing
+     in it) takes its damage off HEALTH: a ballistic shield in your hands and
+     a vest on your chest do nothing about burning fuel on the ground you are
+     standing on. It is not a kill switch either — that is what `pointBlank`
+     means below (health to zero, whatever the number): fire is an amount, and
+     the amount lands in full. */
+  const fire = weapon === 'molotov';
+  if (!pointBlank && !fire && (victim.shieldHp | 0) > 0) {
     /* ===== v2.9 - A SNIPER ROUND COSTS A HIT, IT NO LONGER SHATTERS =====
        L1 takes 2 scoped rounds, L2 (crate) 5 (weapons.config shield/shield2).
        A scoped round is ABSORBED whole and spends one hit, and a share of the
@@ -187,7 +195,7 @@ function applyDamage(room, victim, dmg, attackerId, weapon, headshot, pointBlank
   if (pointBlank) {
     victim.armorLvl = 0; victim.armorDur = 0;
     victim.hp = 0;
-  } else if (victim.armorLvl > 0 && vestCovers) {
+  } else if (victim.armorLvl > 0 && vestCovers && !fire) {
     const rate = CFG.ARMOR[victim.armorLvl].absorb;
     soaked = Math.min(victim.armorDur, dmg * rate);
     victim.armorDur -= soaked;
@@ -280,6 +288,8 @@ function applyDamage(room, victim, dmg, attackerId, weapon, headshot, pointBlank
            here, the only place a kill is credited, on the weapon tag the mine
            module already passes ('mine') — no second bookkeeping path. */
         if (weapon === 'mine') attacker.mineKills = (attacker.mineKills | 0) + 1;
+        /* v2.19: and so are kills by BLAST — a frag, a rocket, C4, a drone (CFG.BLAST_KILLS) */
+        else if (CFG.isBlastKill(weapon)) attacker.blastKills = (attacker.blastKills | 0) + 1;
         killerStreak = attacker.streak;
         if (attacker.streak > (attacker.bestStreak || 0)) attacker.bestStreak = attacker.streak;
         /* v10.10: the nuke rides THIS counter rather than keeping its own.

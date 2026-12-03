@@ -68,7 +68,9 @@ module.exports = function initMinesModule(ctx) {
       }
       if (!trig) continue;
       room.mines.splice(i, 1);
-      io.to(room.code).emit("mineBoom", { id: m.id, x: m.x, y: m.y, z: m.z });
+      /* v2.19: and the ground it was buried in stays broken for the rest of the match (server/lib/marks.js) */
+      io.to(room.code).emit("mineBoom", { id: m.id, x: m.x, y: m.y, z: m.z,
+        mark: ctx.mark ? ctx.mark(room, [m.x, m.y, m.z], 0, G.crack || 8.5) : null });
       /* v2.18: under or beside a vehicle the mine takes it out of the HULL, and
          whoever is aboard takes nothing from it (they go when the hull does).
          Who was aboard is read BEFORE the hull is hit: a rider whose bike this

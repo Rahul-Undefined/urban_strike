@@ -78,7 +78,6 @@ var Weapons = (function () {
     mineCount = Math.max(0, n | 0);
     UI.setGear(mineCount, throwsLeft.molotov);
   }
-  var fires = [];                                        // my molotov burn areas
   var bullets = [];                                      // simulated sniper rounds (travel + drop)
   var zoomFov = null, lastScoped = false;                // sniper wheel-zoom state
   var owned = {};                                        // weapon name -> true
@@ -168,7 +167,6 @@ var Weapons = (function () {
     c4Count = 0; owned.c4 = false;     // v1.0b
     hunterCount = 0; reconCount = 0; adrenalineCount = 0;   /* v2.7: per match, like the drone — the server zeroes p.hunters at matchStart, this never did */
     if (UI.setShield) UI.setShield(0, 0);
-    fires = [];
     cooking = null;
     UI.setAttachments(atts);
   }
@@ -1028,20 +1026,29 @@ var Weapons = (function () {
     m.castShadow = true;
     return m;
   }
+  /* ===== v2.19 - WHERE THE BOTTLE BREAKS =====
+     Rahul: "the fire should be real and damaging on all the modes."
+     Every client that watched the bottle fly shows it BREAK: glass, and fire
+     thrown out along the ground. The fire that then burns there is not this
+     file's any more. The thrower's client tells the server where the bottle
+     broke (Net.burn), the server lights it (Hazards.burn), and everybody —
+     the thrower included — draws the fire when the server says 'fireZone'.
+     So the fire is in one place for everyone, it burns whoever stands in it
+     at the server's rate, and it does not go out because its thrower died.
+     Burning fuel runs DOWN: a bottle that breaks on a wall sets fire to the
+     ground at the foot of it, which is where the people are. */
+  var _mfDown = null, _mfFrom = null;
   function igniteFire(p) {
-    var spec = CFG.THROWS.molotov;
-    FX.groundFire(p.pos, spec.radius, spec.burnSec);
-    AudioSys.fireCrackle(p.pos, spec.burnSec);
-    if (!p.mine) return; // damage authority stays with the thrower (same model as frags)
-    var best = null, bd = 1.3;
-    Net.eachRemote(function (id, r) {
-      if (!r.alive) return;
-      var d2 = r.renderPos.distanceTo(p.pos);
-      if (d2 < bd) { bd = d2; best = { id: id, r: r }; }
-    });
-    if (best) Net.sendHit({ victim: best.id, w: 'molotov', part: 'body', pellets: 1,
-      dmg: spec.dmg, vp: [best.r.renderPos.x, best.r.renderPos.y, best.r.renderPos.z] });
-    fires.push({ pos: p.pos.clone(), until: performance.now() + spec.burnSec * 1000, next: 0 });
+    var spec = CFG.THROWS.molotov, at = p.pos.clone();
+    if (World.rayHit) {
+      if (!_mfDown) { _mfDown = new THREE.Vector3(0, -1, 0); _mfFrom = new THREE.Vector3(); }
+      _mfFrom.set(at.x, at.y + 0.3, at.z);
+      var fh = World.rayHit(_mfFrom, _mfDown, 14);
+      if (fh && fh.point) at.y = fh.point.y;
+    }
+    if (FX.fireSplash) FX.fireSplash(at, spec.radius);
+    AudioSys.impact(p.pos);
+    if (p.mine && Net.burn) Net.burn({ p: [at.x, at.y, at.z] });
   }
 
   function spawnGrenade(type, o, v, mine, fuseOverride) {
@@ -1284,27 +1291,7 @@ var Weapons = (function () {
       BL.vel.y -= BL.drop * dt;
     }
 
-    // molotov ground fire — periodic burn ticks, server-clamped like frag damage
-    var spec = CFG.THROWS.molotov;
-    for (var fi = fires.length - 1; fi >= 0; fi--) {
-      var F = fires[fi];
-      if (t > F.until) { fires.splice(fi, 1); continue; }
-      if (t < F.next) continue;
-      F.next = t + spec.tickSec * 1000;
-      var tickDmg = Math.ceil(spec.burnDps * spec.tickSec);
-      var R2 = spec.radius * spec.radius;
-      Net.eachRemote(function (id, r) {
-        if (!r.alive) return;
-        var dx = r.renderPos.x - F.pos.x, dz = r.renderPos.z - F.pos.z;
-        if (dx * dx + dz * dz <= R2 && Math.abs(r.renderPos.y - F.pos.y) < 2.2)
-          Net.sendHit({ victim: id, w: 'molotov', part: 'body', pellets: 1, dmg: tickDmg,
-            vp: [r.renderPos.x, r.renderPos.y, r.renderPos.z] });
-      });
-      var sdx = PlayerCtl.pos.x - F.pos.x, sdz = PlayerCtl.pos.z - F.pos.z;
-      if (PlayerCtl.alive && sdx * sdx + sdz * sdz <= R2 && Math.abs(PlayerCtl.pos.y - F.pos.y) < 2.2)
-        Net.sendHit({ victim: Net.myId(), w: 'molotov', part: 'body', pellets: 1, dmg: tickDmg,
-          vp: [PlayerCtl.pos.x, PlayerCtl.pos.y, PlayerCtl.pos.z] });
-    }
+    /* v2.19: a molotov's fire burns on the server now (Hazards.burn) — no burn ticks are claimed from here */
 
     // grenade cooking
     if (cooking) {

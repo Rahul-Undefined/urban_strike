@@ -135,6 +135,15 @@
      assault mode. Melee, throwables, gear slots and every non-assault mode
      answer true, so this can be asked of anything without a special case. */
   C.isAssault = function (modeId) { return !!(C.MODES && C.MODES[modeId] && C.MODES[modeId].assault); };
+  /* ===== v2.19 - WHAT COUNTS AS A KILL "BY BLAST" =====
+     Rahul: "the score card at the end should show the kpi for killed by blast
+     just like mines." One list, read by the server where a kill is credited
+     (combat.js) — anything that kills by going off: a frag, a rocket, the
+     seeker's rocket, C4, the strike drone, the hunter drone. A MINE has its
+     own column already and stays in it; fire is not a blast. A vehicle blown
+     up with people in it counts for whoever blew it up (server/lib/vehicles.js). */
+  C.BLAST_KILLS = ['frag', 'rocket', 'seeker', 'c4', 'drone', 'hunter', 'rocketstrike', 'nuke'];
+  C.isBlastKill = function (w) { return C.BLAST_KILLS.indexOf(w) >= 0; };
   C.gunAllowed = function (modeId, w) {
     if (!C.isAssault(modeId)) return true;
     var W = C.WEAPONS && C.WEAPONS[w];

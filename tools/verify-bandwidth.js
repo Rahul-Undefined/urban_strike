@@ -288,7 +288,38 @@ ok(pictures.length <= 2 && picBytes / 1024 <= PICTURE_BUDGET_KB,
    537 KB measured. ~10,090 -> ~9,770 fresh loads per 5 GB — the first time
    under ten thousand. No model files and no texture files were added: it is
    all code, and 44% of this download is still comments (see v2.16). */
-const GZ_BUDGET_KB = 538;
+/* ===== v2.19 — 538 -> 563 KB: THE LARGEST STEP YET, FOR FIVE REQUESTS. =====
+   Rahul's five points of 3 December (parked vehicles as models; fire, the
+   mine and marks that stay; the blast KPI; Extreme; Bot Ops' own staging
+   area and ending). Itemised, gzipped, against v2.18.0:
+     vehicles/vehicles.js   three new models (van, lorry, police 4x4), the
+                            kit's scenery mode, the instanced drawing     6.9 KB
+     effects/marks.js       NEW: the crack and the burn, painted, and the
+                            one mesh that holds every mark on the map     5.4 KB
+     ui/ui.js               the Bot Ops briefing and the debrief; the
+                            BLAST column and card                         3.8 KB
+     effects/effects.js     fire that burns (not squares), the bottle's
+                            splash, the mine's blast                      3.6 KB
+     css/style.css          the staging area's look, the debrief's film   2.7 KB
+     environment/world.js,  the parked vehicles handed to the models;
+     districts-outer.js     ghost boxes                                   1.3 KB
+     config (world, index,  the Extreme mode and its ordnance; what
+     weapons)               counts as a blast kill; the molotov's numbers 1.2 KB
+     index.html             the briefing and debrief markup; three lines
+                            of the field manual                           0.7 KB
+     net, game, system      the burn message, the marks' hooks            0.4 KB
+   562 KB measured. ~9,770 -> ~9,330 fresh loads per 5 GB.
+   Two things did NOT cost a byte of download and are worth saying: no model
+   files and no picture files were added (the vehicles, the fire, the crack
+   and the burn are all drawn by code), and the server-side half of this
+   release (the fire, Extreme's frags and mines, the marks list) is never
+   sent to a browser at all.
+   THE STANDING PROPOSAL, a third time, because this release makes it worth
+   more: about 44% of what is downloaded is comments. Serving the scripts
+   with comments stripped (the repository untouched) would take first load
+   from 562 KB to roughly 330 KB. It changes what the browser is sent, so it
+   waits for Rahul's yes. */
+const GZ_BUDGET_KB = 563;
 ok(gz / 1024 <= GZ_BUDGET_KB,
   'first load is ' + (gz / 1024).toFixed(0) + ' KB gzipped (budget ' + GZ_BUDGET_KB + ' KB)' +
   '  → ' + Math.round(5 * 1024 * 1024 / (gz / 1024)).toLocaleString() + ' fresh loads per 5 GB');

@@ -127,7 +127,7 @@ vm.runInContext(fs.readFileSync('public/src/ui/ui.js', 'utf8'), ctx, { filename:
 const payload = {
   reason: 'time', winnerId: 'p1', winnerTeam: null,
   players: [
-    { id: 'p1', name: 'Rahul',  kills: 26, deaths: 23, assists: 5, damage: 4011, bestStreak: 8, mineKills: 3, team: null, alive: true },
+    { id: 'p1', name: 'Rahul',  kills: 26, deaths: 23, assists: 5, damage: 4011, bestStreak: 8, mineKills: 3, blastKills: 4, team: null, alive: true },
     { id: 'p2', name: 'Bubka',  kills: 25, deaths: 24, assists: 4, damage: 3415, bestStreak: 4, team: null, alive: true },
     { id: 'p3', name: 'DD BI',  kills: 19, deaths: 19, assists: 4, damage: 2478, bestStreak: 3, team: null, alive: true },
     { id: 'p4', name: 'kaleen', kills: 18, deaths: 16, assists: 1, damage: 2665, bestStreak: 4, team: null, alive: true },
@@ -167,14 +167,17 @@ ok(nL + nR === 9, 'all nine insight cards rendered [' + (nL + nR) + ']');
   ok(/<\/td><td>0<\/td><td>0\.70<\/td>$/.test(r5),
     'end table: a player with no mine kills reads 0, never undefined');
   const html2 = fs.readFileSync('public/index.html', 'utf8');
-  ok(/<th>STREAK<\/th><th>MINES<\/th><th>K\/D<\/th>/.test(html2),
-    'end table header carries MINES in the same position as the row cell');
+  ok(/<th>STREAK<\/th><th>BLAST<\/th><th>MINES<\/th><th>K\/D<\/th>/.test(html2),
+    'end table header carries MINES in the same position as the row cell (v2.19: with BLAST before it)');
   const hdrCells = (html2.match(/<table class="end-table"><thead><tr>(.*?)<\/tr>/) || ['', ''])[1];
   const nTh = (hdrCells.match(/<th>/g) || []).length;
   const nTd = (r1.match(/<td>/g) || []).length;
-  ok(nTh === nTd && nTh === 8, 'header and row agree on the column count [' + nTh + ' / ' + nTd + ']');
-  ok(/<td>TEAM ' \+ teamName\(t\) \+ '<\/td>(<td><\/td>){7}/.test(fs.readFileSync('public/src/ui/ui.js', 'utf8')),
-    'team header rows span the eight columns');
+  ok(nTh === nTd && nTh === 9, 'header and row agree on the column count [' + nTh + ' / ' + nTd + ']');
+  ok(/'TEAM ' \+ teamName\(t\)\) \+ '<\/td>(<td><\/td>){8}'/.test(fs.readFileSync('public/src/ui/ui.js', 'utf8')),
+    'team header rows span the nine columns');
+  /* v2.19 (Rahul: "the score card at the end should show the kpi for killed by blast just like mines") */
+  ok(/<\/td><td>4<\/td><td>3<\/td><td>1\.13<\/td>$/.test(r1), 'end table: the BLAST column sits before MINES and reads the blastKills field [4]');
+  ok(/<\/td><td>0<\/td><td>0<\/td><td>0\.70<\/td>$/.test(r5), 'end table: a player with no blast kills reads 0, never undefined');
   // the tenth card renders when the server sends it
   const payload2 = JSON.parse(JSON.stringify(payload));
   payload2.insights.mineKills = { name: 'Rahul', n: 3 };
@@ -185,6 +188,17 @@ ok(nL + nR === 9, 'all nine insight cards rendered [' + (nL + nR) + ']');
   const L2 = cache['end-ins-left'].innerHTML + cache['end-ins-right'].innerHTML;
   ok(/MINEFIELD/.test(L2) && /3 mine kills/.test(L2), 'the MINEFIELD card renders from insights.mineKills');
   ok((L2.match(/class="ins[ "]/g) || []).length === 10, 'ten cards when the server supplies all ten');
+  /* v2.19: and an eleventh — DEMOLITION, the blast kills */
+  const payload3 = JSON.parse(JSON.stringify(payload2));
+  payload3.insights.blastKills = { name: 'Rahul', n: 4 };
+  let threw3 = null;
+  try { vm.runInContext('UI.showEnd(__d3, "p1", true);', Object.assign(ctx, { __d3: payload3 }), { filename: '<showEnd2b>' }); }
+  catch (e) { threw3 = e.message; }
+  const L3 = cache['end-ins-left'].innerHTML + cache['end-ins-right'].innerHTML;
+  ok(!threw3 && /DEMOLITION/.test(L3) && /4 kills by blast/.test(L3) && (L3.match(/class="ins[ "]/g) || []).length === 11, 'the DEMOLITION card renders from insights.blastKills — eleven cards' + (threw3 ? ' [' + threw3 + ']' : ''));
+  ok(/else if \(CFG\.isBlastKill\(weapon\)\) attacker\.blastKills = \(attacker\.blastKills \| 0\) \+ 1;/.test(fs.readFileSync('server/lib/combat.js', 'utf8'))
+    && /blastKills: p\.blastKills \| 0/.test(fs.readFileSync('server/lib/rooms.js', 'utf8')) && /out\.blastKills = bomber/.test(fs.readFileSync('server.js', 'utf8')),
+    'the server counts a blast kill where kills are credited, ships it in the roster and builds the card');
   // server side: the KPI is counted where kills are credited and shipped in the roster
   const combatSrc = fs.readFileSync('server/lib/combat.js', 'utf8');
   ok(/if \(weapon === 'mine'\) attacker\.mineKills = \(attacker\.mineKills \| 0\) \+ 1;/.test(combatSrc),

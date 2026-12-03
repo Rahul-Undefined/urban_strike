@@ -89,8 +89,9 @@ var Vehicles = (function () {
     if (envTex) return envTex;
     if (typeof document === 'undefined') return null;          // no page (a headless check): paint without a sky in it
     var sky = new THREE.Color(0x4d6ea6), haze = new THREE.Color(0x9db2d2);
-    if (scene && scene.background && scene.background.isColor) sky.copy(scene.background);
-    if (scene && scene.fog && scene.fog.color) haze.copy(scene.fog.color);
+    var es = scene || envScene;                               // v2.19: the parked cars are built before init() has a scene
+    if (es && es.background && es.background.isColor) sky.copy(es.background);
+    if (es && es.fog && es.fog.color) haze.copy(es.fog.color);
     var face = function (kind) {
       var c = document.createElement('canvas'); c.width = c.height = 32;
       var g = c.getContext('2d'), gr;
@@ -146,14 +147,21 @@ var Vehicles = (function () {
     return out;
   }
   var _km = null, _ke = null, _kc = null, _kv = null, _kq = null, _ks = null;
-  function Kit(paint) {
-    this.paint = paint; this.bins = {}; this.subs = []; this.cur = null; this.wheels = []; this.decals = [];
+  /* `lite` (v2.19) builds the SCENERY version of a model — the parked cars, the buses at the stand: the same
+     shapes with fewer facets, no interior, doors and wheels fixed in place, and only three layers: `paint`
+     (white, tinted per vehicle when drawn), `matt` (everything else that has a colour) and `glass`. */
+  function Kit(paint, lite) {
+    this.paint = paint; this.lite = !!lite; this.bins = {}; this.subs = []; this.cur = null; this.wheels = []; this.decals = [];
     if (!_km) { _km = new THREE.Matrix4(); _ke = new THREE.Euler(); _kc = new THREE.Color(); _kv = new THREE.Vector3(); _kq = new THREE.Quaternion(); _ks = new THREE.Vector3(1, 1, 1); }
   }
   /* a piece that moves on its own (a door): what is put between sub() and end() belongs to it, about its pivot */
-  Kit.prototype.sub = function (name, px, py, pz, meta) { var s = { name: name, pivot: [px, py, pz], bins: {}, meta: meta || {} }; this.subs.push(s); this.cur = s; return this; };
+  Kit.prototype.sub = function (name, px, py, pz, meta) { if (this.lite) return this; var s = { name: name, pivot: [px, py, pz], bins: {}, meta: meta || {} }; this.subs.push(s); this.cur = s; return this; };
   Kit.prototype.end = function () { this.cur = null; return this; };
   Kit.prototype.take = function (layer, col, geo, mtx) {
+    if (this.lite) {
+      if (layer === 'beam') { if (geo.dispose) geo.dispose(); return this; }
+      layer = layer === 'glass' ? 'glass' : col === PAINT ? 'paint' : 'matt';
+    }
     var tgt = this.cur ? this.cur.bins : this.bins, bin = tgt[layer] || (tgt[layer] = { pos: [], nrm: [], col: [] });
     var g = geo.index ? geo.toNonIndexed() : geo;
     if (this.cur) { mtx.elements[12] -= this.cur.pivot[0]; mtx.elements[13] -= this.cur.pivot[1]; mtx.elements[14] -= this.cur.pivot[2]; }
@@ -178,33 +186,35 @@ var Vehicles = (function () {
   Kit.prototype.box = function (layer, col, wid, hgt, dep, px, py, pz, rx, ry, rz) { return this.put(layer, col, new THREE.BoxGeometry(wid, hgt, dep), px, py, pz, rx, ry, rz); };
   /* axis: 'x' an axle, 'z' a barrel or pipe, 'y' upright; r2 tapers the far end */
   Kit.prototype.cyl = function (layer, col, radius, len, px, py, pz, axis, seg, r2) {
+    if (this.lite) seg = Math.max(6, Math.round((seg || 14) * 0.55));
     return this.put(layer, col, new THREE.CylinderGeometry(r2 === undefined ? radius : r2, radius, len, seg || 14), px, py, pz, axis === 'z' ? Math.PI / 2 : 0, 0, axis === 'x' ? Math.PI / 2 : 0);
   };
   Kit.prototype.ball = function (layer, col, sx, sy, sz, px, py, pz, seg) {
-    var geo = new THREE.SphereGeometry(1, seg || 16, Math.max(8, (seg || 16) - 4)); geo.scale(sx, sy, sz);
+    var geo = this.lite ? new THREE.SphereGeometry(1, 6, 4) : new THREE.SphereGeometry(1, seg || 16, Math.max(8, (seg || 16) - 4)); geo.scale(sx, sy, sz);
     return this.put(layer, col, geo, px, py, pz);
   };
   /* a ring (or part of one) standing in the plane across `axis`; arc starts at +forward and goes over the top */
   Kit.prototype.ring = function (layer, col, R, tube, px, py, pz, axis, arc, from, seg) {
-    var geo = new THREE.TorusGeometry(R, tube, 8, seg || 22, arc || Math.PI * 2);
+    var geo = this.lite ? new THREE.TorusGeometry(R, tube, 4, Math.max(8, Math.round((seg || 22) * 0.5)), arc || Math.PI * 2) : new THREE.TorusGeometry(R, tube, 8, seg || 22, arc || Math.PI * 2);
     if (from) geo.rotateZ(from);
     return this.put(layer, col, geo, px, py, pz, 0, axis === 'x' ? Math.PI / 2 : 0, 0);
   };
   /* a box with its corners rounded: w across, h up, d deep, r the rounding (of the w-h outline and the edges) */
   Kit.prototype.rbox = function (layer, col, w, h, d, r, px, py, pz, rx, ry, rz) {
+    if (this.lite && (Math.max(w, h, d) < 0.5 || Math.min(w, h, d) < 0.13)) return this.box(layer, col, w, h, d, px, py, pz, rx, ry, rz);   // scenery: a small or thin part is a plain box
     r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001);
     var s = new THREE.Shape(), x = w / 2, y = h / 2, b = Math.min(r * 0.7, d / 2 - 0.001);
     s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.quadraticCurveTo(x, -y, x, -y + r); s.lineTo(x, y - r); s.quadraticCurveTo(x, y, x - r, y);
     s.lineTo(-x + r, y); s.quadraticCurveTo(-x, y, -x, y - r); s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y);
-    var small = Math.max(w, h, d) < 0.45;
-    var geo = new THREE.ExtrudeGeometry(s, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: small ? 1 : 2, curveSegments: small ? 2 : 4 });
+    var small = this.lite || Math.max(w, h, d) < 0.45;
+    var geo = new THREE.ExtrudeGeometry(s, { depth: d - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: small ? 1 : 2, curveSegments: this.lite ? 1 : small ? 2 : 4 });
     geo.translate(0, 0, -(d - 2 * b) / 2);
     return this.put(layer, col, geo, px, py, pz, rx, ry, rz);
   };
   /* a bar from a to b, w wide and t thick: pillars, tubes of a frame, wipers */
   Kit.prototype.strut = function (layer, col, a, b, w, t, round) {
     var dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 0.001;
-    var geo = round ? new THREE.CylinderGeometry(w / 2, w / 2, len, round) : new THREE.BoxGeometry(w, len, t);
+    var geo = round ? new THREE.CylinderGeometry(w / 2, w / 2, len, this.lite ? Math.max(4, Math.round(round * 0.6)) : round) : new THREE.BoxGeometry(w, len, t);
     _kq.setFromUnitVectors(_kv.set(0, 1, 0), new THREE.Vector3(dx / len, dy / len, dz / len));
     _km.makeRotationFromQuaternion(_kq).setPosition((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
     return this.take(layer, col, geo, _km);
@@ -228,9 +238,9 @@ var Vehicles = (function () {
       else if (k === 0) shape.moveTo(pt[0], pt[1]);
       else shape.lineTo(pt[0], pt[1]);
     }
-    var b = bevel || 0;
-    var geo = new THREE.ExtrudeGeometry(shape, b ? { depth: wid - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 3, curveSegments: 10 }
-                                                 : { depth: wid, bevelEnabled: false, curveSegments: 10 });
+    var b = bevel || 0, cs = this.lite ? 3 : 10;
+    var geo = new THREE.ExtrudeGeometry(shape, b ? { depth: wid - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: this.lite ? 1 : 3, curveSegments: cs }
+                                                 : { depth: wid, bevelEnabled: false, curveSegments: cs });
     /* shape x -> vehicle z, shape depth -> vehicle -x: a quarter turn about y */
     return this.put(layer, col, geo, (cx || 0) + wid / 2 - b, 0, 0, 0, -Math.PI / 2, 0);
   };
@@ -243,6 +253,25 @@ var Vehicles = (function () {
   };
   /* a wheel is its own turning mesh: where it is, how big, whether it steers, which kind */
   Kit.prototype.wheel = function (px, pz, radius, wid, steer, kind) { this.wheels.push({ x: px, z: pz, r: radius, w: wid, steer: !!steer, kind: kind || 'car' }); return this; };
+  /* a scenery wheel, fixed in place and part of the body's own mesh: a tyre with shoulders, a bright disc with
+     five dark openings (or a truck's plain steel dish), a hub. About 250 triangles against a turning wheel's 1,500. */
+  Kit.prototype.fixedWheel = function (w) {
+    var R = w.r, h = w.w / 2, rimR = R * 0.63, sx = w.x < 0 ? -1 : 1, deep = w.kind === 'bus', i, a, fx = w.x + sx * (h * 0.72 + 0.017);
+    var sec = [new THREE.Vector2(rimR, -h), new THREE.Vector2(R, -h * 0.66), new THREE.Vector2(R, h * 0.66), new THREE.Vector2(rimR, h)];
+    this.put('matt', COL.tyre, new THREE.LatheGeometry(sec, 10), w.x, R, w.z, 0, 0, -Math.PI / 2);
+    this.put('matt', deep ? COL.steel : COL.rim, new THREE.CylinderGeometry(rimR, rimR, 0.03, 10), w.x + sx * h * (deep ? 0.45 : 0.72), R, w.z, 0, 0, Math.PI / 2);
+    if (deep) this.put('matt', COL.steel, new THREE.CylinderGeometry(rimR * 0.36, rimR * 0.5, h * 0.5, 6), w.x + sx * h * 0.78, R, w.z, 0, 0, sx * -Math.PI / 2);
+    else {
+      for (i = 0; i < 5; i++) {                              // five dark openings, each a flat patch on the disc
+        a = i / 5 * Math.PI * 2 + 0.3;
+        var cy = R + Math.cos(a) * rimR * 0.56, cz = w.z + Math.sin(a) * rimR * 0.56, ry = Math.cos(a) * rimR * 0.26, rz = Math.sin(a) * rimR * 0.26, ty = -Math.sin(a) * rimR * 0.17, tz = Math.cos(a) * rimR * 0.17;
+        var q = [[fx, cy - ry - ty, cz - rz - tz], [fx, cy + ry - ty, cz + rz - tz], [fx, cy + ry + ty, cz + rz + tz], [fx, cy - ry + ty, cz - rz + tz]];
+        if (sx > 0) this.quad('matt', COL.dark, q[0], q[1], q[2], q[3]); else this.quad('matt', COL.dark, q[3], q[2], q[1], q[0]);
+      }
+      this.put('matt', COL.chrome, new THREE.CylinderGeometry(rimR * 0.22, rimR * 0.22, 0.04, 6), w.x + sx * (h * 0.72 + 0.02), R, w.z, 0, 0, Math.PI / 2);
+    }
+    return this;
+  };
   /* a painted sign (number plate, destination board): [text, width, height, x, y, z, facing] */
   Kit.prototype.decal = function (kind, text, w, h, px, py, pz, ry) { this.decals.push({ kind: kind, text: text, w: w, h: h, x: px, y: py, z: pz, ry: ry || 0 }); return this; };
   function geoOf(bin, soft) {
@@ -310,13 +339,13 @@ var Vehicles = (function () {
   function signTexture(kind, text) {
     var key = kind + ':' + text;
     if (signTex[key]) return signTex[key];
-    if (typeof document === 'undefined') return (signTex[key] = { tex: null, mat: new THREE.MeshBasicMaterial({ color: kind === 'board' ? 0x141210 : 0xf1efe6 }) });
-    var board = kind === 'board', c = document.createElement('canvas'); c.width = board ? 256 : 168; c.height = board ? 40 : 40;
+    if (typeof document === 'undefined') return (signTex[key] = { tex: null, mat: new THREE.MeshBasicMaterial({ color: kind === 'board' ? 0x141210 : kind === 'mark' ? 0xe8e6e0 : 0xf1efe6 }) });
+    var board = kind === 'board', mark = kind === 'mark', c = document.createElement('canvas'); c.width = board || mark ? 256 : 168; c.height = mark ? 64 : 40;
     var g = c.getContext('2d');
-    g.fillStyle = board ? '#141210' : '#f1efe6'; g.fillRect(0, 0, c.width, c.height);
-    if (!board) { g.strokeStyle = '#15171a'; g.lineWidth = 3; g.strokeRect(2, 2, c.width - 4, c.height - 4); }
-    g.fillStyle = board ? '#ffb536' : '#15171a';
-    g.font = (board ? 'bold 26px ' : 'bold 22px ') + 'Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = board ? '#141210' : mark ? '#e8e6e0' : '#f1efe6'; g.fillRect(0, 0, c.width, c.height);
+    if (!board && !mark) { g.strokeStyle = '#15171a'; g.lineWidth = 3; g.strokeRect(2, 2, c.width - 4, c.height - 4); }
+    g.fillStyle = board ? '#ffb536' : mark ? '#16335c' : '#15171a';
+    g.font = (mark ? 'bold 46px ' : board ? 'bold 26px ' : 'bold 22px ') + 'Arial, Helvetica, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(text, c.width / 2, c.height / 2 + 1);
     var tex = new THREE.CanvasTexture(c);
     return (signTex[key] = { tex: tex, mat: new THREE.MeshBasicMaterial({ map: tex }) });
@@ -345,13 +374,13 @@ var Vehicles = (function () {
       kit.strut('gloss', PAINT, [sx * 0.8, 1.02, 1.47], [sx * 0.69, 1.42, 0.98], 0.05, 0.17);                               // C pillar
       kit.strut('gloss', PAINT, [sx * 0.692, 1.425, -0.36], [sx * 0.692, 1.425, 0.99], 0.05, 0.05);                         // the rail over the doors
       kit.quad('glass', 0, [sx * 0.842, 1.04, 0.95], [sx * 0.815, 1.04, 1.38], [sx * 0.71, 1.39, 1.0], [sx * 0.705, 1.4, 0.95]);   // the quarter light
-      kit.ring('matt', COL.trim, 0.455, 0.024, sx * 0.925, 0.34, -1.4, 'x', Math.PI).ring('matt', COL.trim, 0.455, 0.024, sx * 0.925, 0.34, 1.4, 'x', Math.PI);   // arch lips
+      if (!kit.lite) kit.ring('matt', COL.trim, 0.455, 0.024, sx * 0.925, 0.34, -1.4, 'x', Math.PI).ring('matt', COL.trim, 0.455, 0.024, sx * 0.925, 0.34, 1.4, 'x', Math.PI);   // arch lips
       kit.rbox('gloss', PAINT, 1.78, 0.12, 0.1, 0.03, sx * 0.875, 0.4, 0.03, 0, Math.PI / 2, 0);                            // sill
       /* lamps */
       kit.rbox('gloss', COL.chrome, 0.44, 0.18, 0.06, 0.04, sx * 0.64, 0.76, -2.18).rbox('lamp', COL.head, 0.37, 0.12, 0.03, 0.03, sx * 0.64, 0.76, -2.213);
       kit.rbox('lamp', COL.amber, 0.1, 0.1, 0.03, 0.02, sx * 0.885, 0.76, -2.195);
       kit.rbox('lamp', COL.tail, 0.36, 0.15, 0.03, 0.03, sx * 0.7, 0.8, 2.203).rbox('lamp', COL.white, 0.1, 0.07, 0.03, 0.02, sx * 0.44, 0.8, 2.203);
-      kit.strut('matt', COL.dark, [sx * 0.1 + 0.05, 1.045, -0.95], [sx * 0.1 + 0.42, 1.2, -0.72], 0.02, 0.012);              // wiper
+      if (!kit.lite) kit.strut('matt', COL.dark, [sx * 0.1 + 0.05, 1.045, -0.95], [sx * 0.1 + 0.42, 1.2, -0.72], 0.02, 0.012);              // wiper
     }
     kit.quad('glass', 0, [-0.78, 1.035, -0.93], [0.78, 1.035, -0.93], [0.67, 1.41, -0.37], [-0.67, 1.41, -0.37]);          // windscreen
     kit.quad('glass', 0, [0.78, 1.035, 1.47], [-0.78, 1.035, 1.47], [-0.67, 1.41, 0.99], [0.67, 1.41, 0.99]);              // rear screen
@@ -363,21 +392,23 @@ var Vehicles = (function () {
     kit.box('matt', COL.dark, 1.0, 0.07, 0.03, 0, 0.42, -2.255);                                                            // lower intake
     kit.box('matt', COL.dark, 1.3, 0.008, 0.012, 0, 0.95, 2.19);                                                            // boot shut line
     kit.cyl('gloss', COL.chrome, 0.04, 0.22, 0.55, 0.3, 2.17, 'z', 10);                                                     // exhaust
-    kit.strut('matt', COL.dark, [-0.5, 1.47, 0.82], [-0.5, 1.82, 0.96], 0.012, 0.012, 4);                                   // aerial
-    /* the cabin: seats, a dashboard, a wheel on the right */
-    for (sx = -1; sx <= 1; sx += 2) {
+    if (!kit.lite) kit.strut('matt', COL.dark, [-0.5, 1.47, 0.82], [-0.5, 1.82, 0.96], 0.012, 0.012, 4);                    // aerial
+    /* the cabin: seats, a dashboard, a wheel on the right (scenery has dark glass and nothing behind it) */
+    if (!kit.lite) for (sx = -1; sx <= 1; sx += 2) {
       kit.rbox('matt', COL.seat, 0.46, 0.12, 0.5, 0.04, sx * 0.42, 0.43, -0.27);
       kit.rbox('matt', COL.seat, 0.44, 0.56, 0.1, 0.04, sx * 0.42, 0.74, 0.03, 0.22, 0, 0).rbox('matt', COL.seatD, 0.24, 0.15, 0.08, 0.03, sx * 0.42, 1.1, 0.11, 0.22, 0, 0);
     }
-    kit.rbox('matt', COL.seat, 1.36, 0.12, 0.5, 0.04, 0, 0.43, 0.66).rbox('matt', COL.seat, 1.36, 0.52, 0.09, 0.04, 0, 0.73, 0.9, 0.16, 0, 0);
-    kit.rbox('matt', COL.trim, 1.56, 0.22, 0.3, 0.06, 0, 0.92, -0.8);                                                       // dashboard
-    kit.put('matt', COL.dark, new THREE.TorusGeometry(0.16, 0.018, 6, 18), 0.42, 0.98, -0.6, -0.35, 0, 0);                  // steering wheel
-    kit.strut('matt', COL.dark, [0.42, 0.98, -0.6], [0.42, 0.9, -0.78], 0.04, 0.04, 6);
+    if (!kit.lite) {
+      kit.rbox('matt', COL.seat, 1.36, 0.12, 0.5, 0.04, 0, 0.43, 0.66).rbox('matt', COL.seat, 1.36, 0.52, 0.09, 0.04, 0, 0.73, 0.9, 0.16, 0, 0);
+      kit.rbox('matt', COL.trim, 1.56, 0.22, 0.3, 0.06, 0, 0.92, -0.8);                                                     // dashboard
+      kit.put('matt', COL.dark, new THREE.TorusGeometry(0.16, 0.018, 6, 18), 0.42, 0.98, -0.6, -0.35, 0, 0);                // steering wheel
+      kit.strut('matt', COL.dark, [0.42, 0.98, -0.6], [0.42, 0.9, -0.78], 0.04, 0.04, 6);
+    }
     /* four doors, each hung on its front edge */
     for (sx = -1; sx <= 1; sx += 2) {
       kit.sub('door', sx * 0.93, 0.74, -0.86, { side: sx, swing: 1.08, seats: [sx > 0 ? 0 : 1] });
       kit.rbox('gloss', PAINT, 1.05, 0.6, 0.07, 0.05, sx * 0.9, 0.735, -0.335, 0, Math.PI / 2, 0);
-      kit.box('matt', COL.seatD, 0.02, 0.5, 0.96, sx * 0.862, 0.72, -0.335);
+      if (!kit.lite) kit.box('matt', COL.seatD, 0.02, 0.5, 0.96, sx * 0.862, 0.72, -0.335);
       kit.box('gloss', COL.chrome, 0.018, 0.022, 1.02, sx * 0.936, 1.04, -0.335);
       kit.quad('glass', 0, [sx * 0.845, 1.045, -0.82], [sx * 0.845, 1.045, 0.17], [sx * 0.705, 1.405, 0.17], [sx * 0.705, 1.405, -0.3]);
       kit.rbox('gloss', COL.chrome, 0.14, 0.035, 0.03, 0.012, sx * 0.94, 0.9, 0.02, 0, Math.PI / 2, 0);
@@ -386,7 +417,7 @@ var Vehicles = (function () {
       kit.end();
       kit.sub('door', sx * 0.93, 0.74, 0.225, { side: sx, swing: 1.02, seats: [sx > 0 ? 2 : 3] });
       kit.rbox('gloss', PAINT, 0.69, 0.6, 0.07, 0.05, sx * 0.9, 0.735, 0.572, 0, Math.PI / 2, 0);
-      kit.box('matt', COL.seatD, 0.02, 0.5, 0.6, sx * 0.862, 0.72, 0.572);
+      if (!kit.lite) kit.box('matt', COL.seatD, 0.02, 0.5, 0.6, sx * 0.862, 0.72, 0.572);
       kit.box('gloss', COL.chrome, 0.018, 0.022, 0.66, sx * 0.936, 1.04, 0.572);
       kit.quad('glass', 0, [sx * 0.845, 1.045, 0.26], [sx * 0.845, 1.045, 0.905], [sx * 0.705, 1.405, 0.905], [sx * 0.705, 1.405, 0.26]);
       kit.rbox('gloss', COL.chrome, 0.14, 0.035, 0.03, 0.012, sx * 0.94, 0.9, 0.8, 0, Math.PI / 2, 0);
@@ -479,9 +510,10 @@ var Vehicles = (function () {
     for (sx = -1; sx <= 1; sx += 2) {                                                                                           // wheel housings, standing in the cabin
       kit.box('matt', COL.dark, 0.5, 0.72, 1.2, sx * 0.96, 1.0, -3.36).box('matt', COL.dark, 0.62, 0.72, 1.36, sx * 0.9, 1.0, 3.45);
     }
+    var inside = !kit.lite;                                                                                                   // scenery: dark glass, nothing behind it
     kit.box('matt', COL.floor, 2.4, 0.08, 10.1, 0, 0.66, 0.0);                                                                // floor
     kit.box('matt', COL.trim, 0.9, 0.2, 0.9, -0.8, 0.5, -4.52);                                                               // the step
-    kit.box('matt', 0x8d9399, 0.03, 0.78, 9.0, 1.185, 1.1, 0.55).box('matt', 0x8d9399, 0.03, 0.78, 9.0, -1.185, 1.1, 0.55).box('matt', 0xb9bdc2, 2.3, 0.03, 9.9, 0, 2.69, 0.0);   // side lining, ceiling
+    if (inside) kit.box('matt', 0x8d9399, 0.03, 0.78, 9.0, 1.185, 1.1, 0.55).box('matt', 0x8d9399, 0.03, 0.78, 9.0, -1.185, 1.1, 0.55).box('matt', 0xb9bdc2, 2.3, 0.03, 9.9, 0, 2.69, 0.0);   // side lining, ceiling
     /* roof */
     kit.profile('gloss', COL.white, [[-5.22, 2.7], ['q', -5.2, 2.9, -4.85, 2.92], [4.9, 2.92], ['q', 5.2, 2.9, 5.2, 2.7]], 2.52, 0, 0.12);
     kit.rbox('gloss', COL.white, 1.4, 0.22, 2.2, 0.08, 0, 3.03, 1.5).rbox('matt', COL.trim, 1.1, 0.03, 1.6, 0.01, 0, 3.145, 1.5);     // AC unit
@@ -497,9 +529,9 @@ var Vehicles = (function () {
       kit.rbox('lamp', COL.tail, 0.26, 0.3, 0.03, 0.04, sx * 1.0, 1.1, 5.21).rbox('lamp', COL.amber, 0.26, 0.1, 0.03, 0.03, sx * 1.0, 1.32, 5.21);
       kit.strut('matt', COL.trim, [sx * 1.22, 2.5, -5.0], [sx * 1.42, 2.36, -5.2], 0.03, 0.03, 6).rbox('matt', COL.trim, 0.16, 0.34, 0.06, 0.03, sx * 1.42, 2.2, -5.2);   // mirrors
       kit.box('gloss', COL.mirror, 0.13, 0.3, 0.01, sx * 1.42, 2.2, -5.168);
-      kit.strut('matt', COL.dark, [sx * 0.25, 1.56, -5.26], [sx * 0.85, 2.1, -5.16], 0.025, 0.015);                           // wipers
-      kit.ring('matt', COL.trim, 0.645, 0.03, sx * 1.275, 0.6, -3.4, 'x', Math.PI).ring('matt', COL.trim, 0.645, 0.03, sx * 1.275, 0.6, 3.45, 'x', Math.PI);
-      for (i = 0; i < 4; i++) kit.ball('lamp', COL.amber, 0.03, 0.03, 0.03, sx * 1.285, 1.3, -2 + i * 2.2, 6);                // marker lamps
+      if (inside) kit.strut('matt', COL.dark, [sx * 0.25, 1.56, -5.26], [sx * 0.85, 2.1, -5.16], 0.025, 0.015);               // wipers
+      if (inside) kit.ring('matt', COL.trim, 0.645, 0.03, sx * 1.275, 0.6, -3.4, 'x', Math.PI).ring('matt', COL.trim, 0.645, 0.03, sx * 1.275, 0.6, 3.45, 'x', Math.PI);
+      if (inside) for (i = 0; i < 4; i++) kit.ball('lamp', COL.amber, 0.03, 0.03, 0.03, sx * 1.285, 1.3, -2 + i * 2.2, 6);    // marker lamps
     }
     kit.box('gloss', PAINT, 0.07, 1.22, 0.1, 1.25, 2.1, -5.0);                                                                // the driver's side has a post where the door is
     kit.quad('glass', 0, [1.262, 1.56, -4.95], [1.262, 1.56, -4.05], [1.262, 2.62, -4.05], [1.262, 2.62, -4.95]);
@@ -510,15 +542,17 @@ var Vehicles = (function () {
     kit.rbox('matt', COL.trim, 2.62, 0.3, 0.18, 0.07, 0, 0.74, -5.2).rbox('matt', COL.trim, 2.62, 0.3, 0.18, 0.07, 0, 0.74, 5.16);    // bumpers
     kit.box('matt', COL.dark, 1.3, 0.2, 0.03, 0, 1.05, -5.262);                                                               // grille between the lamps
     /* inside: rows of seats, a driver's chair and a big flat wheel, grab poles */
-    for (z = -2.4; z <= 2.41; z += 1.2) for (sx = -1; sx <= 1; sx += 2) {
+    if (inside) for (z = -2.4; z <= 2.41; z += 1.2) for (sx = -1; sx <= 1; sx += 2) {
       kit.rbox('matt', COL.cloth, 0.92, 0.1, 0.44, 0.04, sx * 0.72, 1.02, z + 0.05).rbox('matt', COL.cloth, 0.92, 0.56, 0.08, 0.04, sx * 0.72, 1.36, z + 0.3, 0.1, 0, 0);
       kit.box('matt', COL.trim, 0.06, 0.3, 0.3, sx * 0.72, 0.84, z + 0.05);
     }
-    kit.rbox('matt', COL.cloth, 2.2, 0.1, 0.46, 0.04, 0, 1.36, 4.72).rbox('matt', COL.cloth, 2.2, 0.56, 0.08, 0.04, 0, 1.7, 4.98, 0.1, 0, 0).box('matt', COL.trim, 2.3, 0.62, 0.7, 0, 1.0, 4.72);   // the bench over the engine
-    kit.rbox('matt', COL.seat, 0.5, 0.1, 0.46, 0.04, 0.75, 1.02, -4.05).rbox('matt', COL.seat, 0.5, 0.6, 0.08, 0.04, 0.75, 1.38, -3.8, 0.1, 0, 0);
-    kit.put('matt', COL.dark, new THREE.TorusGeometry(0.24, 0.022, 6, 20), 0.75, 1.36, -4.62, -1.05, 0, 0);
-    kit.strut('matt', COL.dark, [0.75, 1.36, -4.62], [0.75, 1.0, -4.85], 0.05, 0.05, 6).rbox('matt', COL.trim, 2.3, 0.3, 0.3, 0.08, 0, 1.36, -4.98);
-    kit.cyl('gloss', COL.chrome, 0.02, 1.95, -0.3, 1.7, -4.0, 'y', 6).cyl('gloss', COL.chrome, 0.02, 1.95, -0.3, 1.7, 1.0, 'y', 6).cyl('gloss', COL.chrome, 0.018, 8.4, 0, 2.6, 0.2, 'z', 6);
+    if (inside) {
+      kit.rbox('matt', COL.cloth, 2.2, 0.1, 0.46, 0.04, 0, 1.36, 4.72).rbox('matt', COL.cloth, 2.2, 0.56, 0.08, 0.04, 0, 1.7, 4.98, 0.1, 0, 0).box('matt', COL.trim, 2.3, 0.62, 0.7, 0, 1.0, 4.72);   // the bench over the engine
+      kit.rbox('matt', COL.seat, 0.5, 0.1, 0.46, 0.04, 0.75, 1.02, -4.05).rbox('matt', COL.seat, 0.5, 0.6, 0.08, 0.04, 0.75, 1.38, -3.8, 0.1, 0, 0);
+      kit.put('matt', COL.dark, new THREE.TorusGeometry(0.24, 0.022, 6, 20), 0.75, 1.36, -4.62, -1.05, 0, 0);
+      kit.strut('matt', COL.dark, [0.75, 1.36, -4.62], [0.75, 1.0, -4.85], 0.05, 0.05, 6).rbox('matt', COL.trim, 2.3, 0.3, 0.3, 0.08, 0, 1.36, -4.98);
+      kit.cyl('gloss', COL.chrome, 0.02, 1.95, -0.3, 1.7, -4.0, 'y', 6).cyl('gloss', COL.chrome, 0.02, 1.95, -0.3, 1.7, 1.0, 'y', 6).cyl('gloss', COL.chrome, 0.018, 8.4, 0, 2.6, 0.2, 'z', 6);
+    }
     /* the front door: two glazed leaves that slide back along the side */
     kit.sub('door', -1.27, 1.6, -4.52, { slide: [-0.07, 0, 0.98], seats: 'all' });
     kit.box('matt', COL.trim, 0.05, 2.0, 0.05, -1.27, 1.62, -4.98).box('matt', COL.trim, 0.05, 2.0, 0.05, -1.27, 1.62, -4.52).box('matt', COL.trim, 0.05, 2.0, 0.05, -1.27, 1.62, -4.06);
@@ -553,6 +587,238 @@ var Vehicles = (function () {
     kit.box('lamp', COL.head, 0.2, 0.14, 0.05, 0.85, 1.2, -3.05).box('lamp', COL.head, 0.2, 0.14, 0.05, -0.85, 1.2, -3.05);
     kit.box('lamp', COL.tail, 0.2, 0.1, 0.05, 0.9, 1.2, 2.98).box('lamp', COL.tail, 0.2, 0.1, 0.05, -0.9, 1.2, 2.98);
     kit.cyl('matt', COL.trim, 0.09, 0.5, 0.95, 1.5, 2.95, 'z', 8).cyl('matt', COL.trim, 0.09, 0.5, -0.95, 1.5, 2.95, 'z', 8);  // exhausts
+  }
+  /* ===== v2.19 - THREE MORE, FOR THE STREET =====
+     Rahul: "On all the maps the vehicles which are currently been there needs
+     to be made real like the urban big vehicles original layout ... on all bus
+     stand, roads and everywhere."
+     The city's parked sedans and buses now wear the same models as the ones
+     that drive. The city also has three things nobody drives — a panel van, a
+     box lorry and the police 4x4 — and until now each was two or three plain
+     boxes on four cylinders. These are those, built in the same vocabulary:
+     a silhouette rolled over at the shoulders, glass, lamps, bumpers, mirrors,
+     arches with wheels in them. Each is drawn to the footprint the old boxes
+     had (their colliders have not moved by a millimetre), nose toward -z. */
+  /* a panel van: 5.0 m, nose at -2.65 */
+  function buildVan(kit) {
+    var sx, i;
+    kit.profile('gloss', PAINT, [[2.3, 0.4], ['arc', 1.7, 0.4, 0.45], ['arc', -1.7, 0.4, 0.45], [-2.5, 0.4], ['q', -2.65, 0.42, -2.65, 0.68], [-2.65, 1.0], ['q', -2.63, 1.16, -2.36, 1.21],
+                                 [-1.92, 1.3], [-1.3, 2.25], ['q', -1.18, 2.38, -0.95, 2.38], [2.12, 2.38], ['q', 2.34, 2.38, 2.35, 2.18], [2.35, 0.6], ['q', 2.35, 0.4, 2.3, 0.4]], 2.12, 0, 0.09);
+    kit.box('matt', COL.dark, 1.6, 0.62, 0.96, 0, 0.72, -1.7).box('matt', COL.dark, 1.6, 0.62, 0.96, 0, 0.72, 1.7);            // behind the arches
+    kit.quad('glass', 0, [-0.9, 1.385, -1.885], [0.9, 1.385, -1.885], [0.86, 2.17, -1.372], [-0.86, 2.17, -1.372]);           // windscreen
+    kit.box('matt', COL.dark, 1.86, 0.05, 0.12, 0, 1.33, -1.9);                                                                // scuttle
+    for (sx = -1; sx <= 1; sx += 2) {
+      kit.quad('glass', 0, [sx * 1.066, 1.44, -1.66], [sx * 1.066, 1.44, -0.72], [sx * 1.066, 2.1, -0.72], [sx * 1.066, 2.1, -1.24]);   // cab window
+      kit.box('matt', 0x3a3f45, 0.01, 1.5, 0.012, sx * 1.062, 1.3, -0.62).box('matt', 0x3a3f45, 0.01, 1.62, 0.012, sx * 1.062, 1.36, 0.72);   // door shut lines
+      kit.box('matt', 0x3a3f45, 0.01, 0.8, 0.012, sx * 1.062, 0.9, -1.78);
+      kit.box('matt', 0x3a3f45, 0.01, 0.014, 1.34, sx * 1.062, 2.14, 0.05).box('matt', COL.trim, 0.02, 0.035, 1.5, sx * 1.066, 1.3, 1.5);     // the sliding door's top edge, and its track
+      kit.rbox('matt', COL.trim, 0.14, 0.04, 0.03, 0.01, sx * 1.07, 1.22, -0.78, 0, Math.PI / 2, 0);                           // handle
+      kit.box('matt', COL.trim, 0.03, 0.12, 4.0, sx * 1.062, 0.62, 0.0);                                                       // rubbing strip
+      kit.strut('matt', COL.dark, [sx * 1.04, 1.5, -1.62], [sx * 1.2, 1.56, -1.66], 0.04, 0.04).rbox('matt', COL.trim, 0.1, 0.3, 0.18, 0.03, sx * 1.24, 1.6, -1.66);   // mirror
+      kit.rbox('lamp', COL.head, 0.36, 0.2, 0.04, 0.04, sx * 0.72, 0.9, -2.655).rbox('lamp', COL.amber, 0.12, 0.2, 0.04, 0.03, sx * 0.97, 0.9, -2.64);
+      kit.rbox('lamp', COL.tail, 0.13, 0.5, 0.04, 0.03, sx * 0.96, 1.25, 2.36).rbox('lamp', COL.amber, 0.13, 0.14, 0.04, 0.03, sx * 0.96, 1.62, 2.36);
+      kit.quad('glass', 0, [sx * 0.12, 1.5, 2.362], [sx * 0.84, 1.5, 2.362], [sx * 0.84, 2.08, 2.362], [sx * 0.12, 2.08, 2.362]);   // rear door window
+      kit.rbox('matt', COL.trim, 0.04, 0.16, 0.03, 0.01, sx * 0.07, 1.2, 2.365);                                               // rear door handles
+    }
+    kit.box('matt', COL.dark, 0.012, 1.7, 0.012, 0, 1.4, 2.358);                                                               // the split between the rear doors
+    kit.box('matt', COL.dark, 1.1, 0.2, 0.04, 0, 0.9, -2.655);                                                                 // grille
+    for (i = 0; i < 3; i++) kit.box('matt', COL.chrome, 1.06, 0.014, 0.03, 0, 0.84 + i * 0.06, -2.665);
+    kit.rbox('matt', COL.trim, 2.2, 0.26, 0.2, 0.07, 0, 0.53, -2.6).rbox('matt', COL.trim, 2.2, 0.24, 0.18, 0.07, 0, 0.5, 2.31);     // bumpers
+    kit.box('matt', COL.dark, 1.2, 0.08, 0.03, 0, 0.5, -2.705);                                                                // lower intake
+    kit.rbox('matt', COL.white, 0.9, 0.05, 1.9, 0.02, 0, 2.4, 0.5);                                                            // roof vent panel
+    kit.decal('plate', plateText(71), 0.46, 0.115, 0, 0.68, -2.672, Math.PI).decal('plate', plateText(71), 0.46, 0.115, 0, 0.82, 2.366, 0);
+    kit.wheel(0.94, -1.7, 0.37, 0.25, true).wheel(-0.94, -1.7, 0.37, 0.25, true).wheel(0.94, 1.7, 0.37, 0.25).wheel(-0.94, 1.7, 0.37, 0.25);
+  }
+  /* a box lorry: cab forward at -3.7, the load box to 3.4 */
+  function buildTruck(kit) {
+    var sx, i;
+    kit.profile('gloss', PAINT, [[-1.5, 0.55], ['arc', -2.6, 0.55, 0.57], [-3.58, 0.55], ['q', -3.7, 0.57, -3.7, 0.8], [-3.7, 1.42], [-3.56, 2.34], ['q', -3.52, 2.5, -3.3, 2.5],
+                                 [-1.62, 2.5], ['q', -1.5, 2.5, -1.5, 2.38]], 2.36, 0, 0.09);
+    kit.box('matt', COL.dark, 1.8, 0.7, 1.2, 0, 0.9, -2.6);                                                                    // behind the cab's arches
+    kit.quad('glass', 0, [-1.04, 1.5, -3.714], [1.04, 1.5, -3.714], [1.02, 2.26, -3.598], [-1.02, 2.26, -3.598]);             // windscreen
+    kit.box('matt', COL.dark, 2.1, 0.05, 0.05, 0, 1.45, -3.715);
+    kit.box('matt', COL.dark, 1.5, 0.42, 0.04, 0, 1.1, -3.705);                                                                // grille
+    for (i = 0; i < 4; i++) kit.box('matt', COL.chrome, 1.46, 0.016, 0.03, 0, 0.96 + i * 0.09, -3.715);
+    kit.rbox('matt', COL.trim, 2.44, 0.32, 0.22, 0.08, 0, 0.6, -3.64);                                                         // bumper
+    kit.rbox('matt', 0x3a3f45, 2.2, 0.08, 1.5, 0.03, 0, 2.54, -2.5);                                                           // roof panel
+    kit.rbox('matt', 0xc9cdd1, 2.2, 0.5, 0.9, 0.16, 0, 2.74, -2.05, -0.3, 0, 0);                                               // wind deflector
+    for (sx = -1; sx <= 1; sx += 2) {
+      kit.quad('glass', 0, [sx * 1.186, 1.52, -3.44], [sx * 1.186, 1.52, -2.42], [sx * 1.186, 2.2, -2.42], [sx * 1.186, 2.2, -3.34]);   // door window
+      kit.box('matt', COL.dark, 0.012, 1.5, 0.02, sx * 1.184, 1.42, -2.3).box('matt', COL.dark, 0.012, 0.02, 1.16, sx * 1.184, 0.7, -2.9);      // door shut lines
+      kit.rbox('matt', COL.trim, 0.14, 0.04, 0.03, 0.01, sx * 1.19, 1.3, -2.44, 0, Math.PI / 2, 0);
+      kit.box('matt', COL.trim, 0.1, 0.05, 0.5, sx * 1.16, 0.5, -3.2);                                                         // step
+      kit.strut('matt', COL.dark, [sx * 1.16, 2.1, -3.5], [sx * 1.42, 2.1, -3.6], 0.035, 0.035).strut('matt', COL.dark, [sx * 1.16, 1.5, -3.5], [sx * 1.42, 1.5, -3.6], 0.035, 0.035);
+      kit.rbox('matt', COL.trim, 0.09, 0.62, 0.2, 0.03, sx * 1.44, 1.8, -3.6);                                                 // a lorry's tall mirror
+      kit.rbox('lamp', COL.head, 0.34, 0.2, 0.04, 0.04, sx * 0.9, 0.82, -3.71).rbox('lamp', COL.amber, 0.14, 0.2, 0.04, 0.03, sx * 1.1, 0.82, -3.69);
+      kit.box('lamp', COL.amber, 0.08, 0.05, 0.03, sx * 0.9, 2.44, -3.52);                                                     // cab roof markers
+      /* under the load: a rail, a guard between the axles, a mudflap */
+      kit.box('matt', COL.trim, 0.14, 0.22, 5.2, sx * 0.44, 0.78, 0.8);
+      kit.box('matt', 0x8d9399, 0.05, 0.1, 2.5, sx * 1.2, 0.62, 0.2).box('matt', 0x8d9399, 0.05, 0.1, 2.5, sx * 1.2, 0.4, 0.2);
+      kit.box('matt', 0x8d9399, 0.05, 0.36, 0.06, sx * 1.2, 0.5, -0.9).box('matt', 0x8d9399, 0.05, 0.36, 0.06, sx * 1.2, 0.5, 1.3);
+      kit.box('matt', COL.dark, 0.5, 0.5, 0.03, sx * 1.0, 0.36, 3.26);
+      kit.box('matt', COL.dark, 0.62, 0.16, 1.3, sx * 0.96, 1.02, 2.6);                                                        // wheel-box under the floor
+      kit.rbox('lamp', COL.tail, 0.26, 0.14, 0.04, 0.03, sx * 0.94, 0.78, 3.42).rbox('lamp', COL.amber, 0.12, 0.14, 0.04, 0.03, sx * 0.7, 0.78, 3.42);
+      kit.box('lamp', COL.amber, 0.03, 0.05, 0.1, sx * 1.256, 1.06, 0.0).box('lamp', COL.amber, 0.03, 0.05, 0.1, sx * 1.256, 1.06, 2.2);    // side markers
+    }
+    kit.cyl('matt', 0x8d9399, 0.26, 0.9, 0.86, 0.62, -0.7, 'z', 12);                                                           // fuel tank
+    /* the load box: a shell with a frame round every edge and a roller door at the back */
+    kit.rbox('matt', 0xd6d9dc, 2.5, 2.24, 4.6, 0.05, 0, 2.08, 1.1);
+    kit.box('matt', 0x8d9399, 2.54, 0.1, 4.64, 0, 0.99, 1.1).box('matt', 0x8d9399, 2.54, 0.06, 4.64, 0, 3.19, 1.1);              // bottom and top rails
+    for (sx = -1; sx <= 1; sx += 2) {
+      kit.box('matt', 0x8d9399, 0.06, 2.2, 0.08, sx * 1.245, 2.08, -1.17).box('matt', 0x8d9399, 0.06, 2.2, 0.08, sx * 1.245, 2.08, 3.37);
+      kit.box('matt', 0xb9bdc2, 0.012, 2.1, 0.03, sx * 1.256, 2.08, 0.35).box('matt', 0xb9bdc2, 0.012, 2.1, 0.03, sx * 1.256, 2.08, 1.85);   // panel joints
+      kit.box('matt', 0x2c5d8a, 0.012, 0.3, 4.4, sx * 1.257, 1.5, 1.1);                                                        // a stripe down the side
+    }
+    kit.box('matt', 0xa9aeb3, 2.2, 1.96, 0.03, 0, 2.06, 3.412);                                                                // the roller door
+    for (i = 0; i < 9; i++) kit.box('matt', 0x7d848b, 2.2, 0.014, 0.012, 0, 1.2 + i * 0.22, 3.43);
+    kit.box('matt', COL.dark, 0.3, 0.05, 0.05, 0, 1.14, 3.44);                                                                 // its handle
+    kit.rbox('matt', COL.trim, 2.4, 0.14, 0.12, 0.04, 0, 0.6, 3.36);                                                           // under-run bar
+    kit.box('matt', 0x3a3f45, 2.3, 1.5, 0.1, 0, 1.75, -1.33);                                                                  // the gap between cab and box
+    kit.decal('plate', plateText(88), 0.5, 0.125, 0, 0.6, -3.756, Math.PI).decal('plate', plateText(88), 0.5, 0.125, 0, 0.82, 3.446, 0);
+    kit.wheel(1.04, -2.6, 0.5, 0.3, true, 'bus').wheel(-1.04, -2.6, 0.5, 0.3, true, 'bus').wheel(0.98, 2.6, 0.5, 0.52, false, 'bus').wheel(-0.98, 2.6, 0.5, 0.52, false, 'bus');
+  }
+  /* the police 4x4: nose at -2.17, a light bar on the roof */
+  function buildPolice(kit) {
+    var sx, i;
+    kit.profile('gloss', PAINT, [[1.9, 0.48], ['arc', 1.35, 0.48, 0.47], ['arc', -1.35, 0.48, 0.47], [-2.02, 0.48], ['q', -2.15, 0.5, -2.15, 0.74], [-2.15, 1.1], ['q', -2.13, 1.22, -1.92, 1.24],
+                                 [-0.84, 1.3], [-0.3, 1.88], ['q', -0.2, 1.94, 0.02, 1.94], [1.62, 1.94], ['q', 1.9, 1.94, 1.93, 1.7], [1.95, 0.7], ['q', 1.95, 0.48, 1.9, 0.48]], 1.84, 0, 0.08);
+    kit.box('matt', COL.dark, 1.3, 0.56, 0.98, 0, 0.74, -1.35).box('matt', COL.dark, 1.3, 0.56, 0.98, 0, 0.74, 1.35);          // behind the arches
+    kit.quad('glass', 0, [-0.8, 1.35, -0.812], [0.8, 1.35, -0.812], [0.76, 1.84, -0.356], [-0.76, 1.84, -0.356]);             // windscreen
+    kit.quad('glass', 0, [0.72, 1.38, 1.955], [-0.72, 1.38, 1.955], [-0.7, 1.82, 1.94], [0.7, 1.82, 1.94]);                   // rear window
+    for (sx = -1; sx <= 1; sx += 2) {
+      kit.quad('glass', 0, [sx * 0.926, 1.36, -0.66], [sx * 0.926, 1.36, 0.2], [sx * 0.926, 1.82, 0.2], [sx * 0.926, 1.82, -0.26]);   // front door
+      kit.quad('glass', 0, [sx * 0.926, 1.36, 0.28], [sx * 0.926, 1.36, 1.0], [sx * 0.926, 1.82, 1.0], [sx * 0.926, 1.82, 0.28]);     // rear door
+      kit.quad('glass', 0, [sx * 0.926, 1.36, 1.08], [sx * 0.926, 1.36, 1.7], [sx * 0.926, 1.8, 1.58], [sx * 0.926, 1.82, 1.08]);     // quarter light
+      kit.rbox('matt', COL.white, 1.66, 0.62, 0.012, 0.004, sx * 0.925, 1.0, 0.18, 0, Math.PI / 2, 0);                         // the white door panels of a patrol car
+      kit.box('matt', COL.dark, 0.012, 0.86, 0.02, sx * 0.93, 1.02, -0.7).box('matt', COL.dark, 0.012, 0.86, 0.02, sx * 0.93, 1.02, 0.24).box('matt', COL.dark, 0.012, 0.86, 0.02, sx * 0.93, 1.02, 1.04);
+      kit.rbox('matt', COL.trim, 0.14, 0.04, 0.03, 0.01, sx * 0.94, 1.24, 0.08, 0, Math.PI / 2, 0).rbox('matt', COL.trim, 0.14, 0.04, 0.03, 0.01, sx * 0.94, 1.24, 0.9, 0, Math.PI / 2, 0);
+      kit.rbox('matt', COL.trim, 0.2, 0.06, 2.0, 0.02, sx * 1.0, 0.44, 0.0);                                                   // side step
+      kit.rbox('matt', COL.trim, 0.12, 0.14, 0.2, 0.03, sx * 1.04, 1.42, -0.72).strut('matt', COL.dark, [sx * 0.92, 1.38, -0.74], [sx * 1.0, 1.4, -0.73], 0.04, 0.03);   // mirror
+      kit.cyl('lamp', COL.head, 0.12, 0.05, sx * 0.64, 0.98, -2.15, 'z', 12).cyl('matt', COL.chrome, 0.14, 0.03, sx * 0.64, 0.98, -2.135, 'z', 12);                  // round lamps
+      kit.rbox('lamp', COL.amber, 0.1, 0.08, 0.04, 0.02, sx * 0.84, 0.8, -2.15);
+      kit.rbox('lamp', COL.tail, 0.12, 0.36, 0.04, 0.03, sx * 0.82, 1.1, 1.96);
+      kit.strut('matt', COL.trim, [sx * 0.42, 0.56, -2.26], [sx * 0.42, 1.2, -2.3], 0.05, 0.05, 6);                            // the bull bar's uprights
+      kit.rbox('matt', COL.trim, 0.28, 0.1, 0.9, 0.03, sx * 0.9, 0.98, -1.35);                                                 // arch flares
+      kit.rbox('matt', COL.trim, 0.28, 0.1, 0.9, 0.03, sx * 0.9, 0.98, 1.35);
+    }
+    kit.strut('matt', COL.trim, [-0.72, 0.9, -2.3], [0.72, 0.9, -2.3], 0.05, 0.05, 6).strut('matt', COL.trim, [-0.72, 0.6, -2.27], [0.72, 0.6, -2.27], 0.05, 0.05, 6);   // and its bars
+    kit.box('matt', COL.dark, 0.9, 0.3, 0.04, 0, 0.98, -2.155);                                                                // grille, seven slots
+    for (i = 0; i < 7; i++) kit.box('matt', COL.chrome, 0.03, 0.26, 0.03, -0.36 + i * 0.12, 0.98, -2.165);
+    kit.rbox('matt', COL.trim, 1.96, 0.22, 0.2, 0.06, 0, 0.56, -2.12).rbox('matt', COL.trim, 1.96, 0.22, 0.18, 0.06, 0, 0.56, 1.9);   // bumpers
+    kit.cyl('matt', COL.tyre, 0.36, 0.2, 0, 1.12, 2.06, 'z', 14).cyl('matt', COL.rim, 0.2, 0.03, 0, 1.12, 2.165, 'z', 10);     // the spare on the tailgate
+    /* the light bar: a black foot, a red half and a blue half, a white middle */
+    kit.rbox('matt', COL.dark, 1.2, 0.05, 0.32, 0.02, 0, 1.965, 0.3);
+    kit.rbox('lamp', 0xe0262a, 0.5, 0.13, 0.28, 0.04, -0.33, 2.05, 0.3).rbox('lamp', 0x2a5fe0, 0.5, 0.13, 0.28, 0.04, 0.33, 2.05, 0.3).box('lamp', COL.white, 0.14, 0.11, 0.26, 0, 2.05, 0.3);
+    kit.strut('matt', COL.dark, [0.6, 1.94, 1.3], [0.6, 2.7, 1.5], 0.014, 0.014, 4);                                           // aerial
+    kit.decal('mark', 'POLICE', 0.96, 0.24, 0.934, 1.0, 0.18, Math.PI / 2).decal('mark', 'POLICE', 0.96, 0.24, -0.934, 1.0, 0.18, -Math.PI / 2);
+    kit.decal('plate', plateText(112), 0.46, 0.115, 0, 0.56, -2.232, Math.PI).decal('plate', plateText(112), 0.46, 0.115, 0, 0.74, 1.992, 0);
+    kit.wheel(0.84, -1.35, 0.42, 0.27, true).wheel(-0.84, -1.35, 0.42, 0.27, true).wheel(0.84, 1.35, 0.42, 0.27).wheel(-0.84, 1.35, 0.42, 0.27);
+  }
+  /* ===== v2.19 - SCENERY =====
+     Every parked vehicle the map builder places (World: sedan, bus, van, truck,
+     jeep) is handed to prop() instead of being drawn as boxes. The boxes are
+     still THERE — as colliders, exactly where they were, on the server and the
+     client alike — so cover, pathing and every gate that measures them are
+     unchanged; what you SEE inside them is now a model.
+
+     Cost, because a city has eighty of these and most are in view of nothing:
+     each KIND is built once in the kit's lite mode (about a fifth of a
+     driving model's triangles: no interior behind dark glass, wheels and
+     doors part of the body) and drawn INSTANCED — one mesh per kind per layer
+     for every copy on the map. Its paint is white and each copy tints it
+     (instanceColor), so a red sedan and a blue one are the same geometry.
+     On the big map the copies are grouped by quarter of the city, so the
+     quarters you are not looking at are culled whole. */
+  var PROP_BUILD = { car: buildCar, bus: buildBus, van: buildVan, truck: buildTruck, police: buildPolice };
+  var propDefs = {}, propList = [], propMeshes = [], propMats = null, envScene = null;
+  function propDef(kind) {
+    if (propDefs[kind]) return propDefs[kind];
+    var kit = new Kit(0xffffff, true), name, i, n = 0;
+    PROP_BUILD[kind](kit);
+    for (i = 0; i < kit.wheels.length; i++) kit.fixedWheel(kit.wheels[i]);
+    var def = { layers: {}, decals: kit.decals, tris: 0, box: null };
+    for (name in kit.bins) { def.layers[name] = geoOf(kit.bins[name], name !== 'glass'); n += kit.bins[name].pos.length / 9; }
+    def.tris = n;
+    var P = (kit.bins.paint || kit.bins.matt).pos, b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9];
+    for (i = 0; i < P.length; i += 3) { if (P[i] < b[0]) b[0] = P[i]; if (P[i] > b[3]) b[3] = P[i]; if (P[i + 1] < b[1]) b[1] = P[i + 1]; if (P[i + 1] > b[4]) b[4] = P[i + 1]; if (P[i + 2] < b[2]) b[2] = P[i + 2]; if (P[i + 2] > b[5]) b[5] = P[i + 2]; }
+    def.box = b;
+    return (propDefs[kind] = def);
+  }
+  /* The world builder asks first. True only if every kind can really be built here — then the builder
+     leaves its boxes undrawn and hands us the vehicles; false (no page, no instancing, a builder that
+     throws) and the boxes are drawn as they always were. */
+  function propsBegin() {
+    propList.length = 0; propMeshes.length = 0;
+    try {
+      if (typeof document === 'undefined' || typeof THREE === 'undefined' || typeof THREE.InstancedMesh !== 'function' || !THREE.ExtrudeGeometry) return false;
+      for (var k in PROP_BUILD) if (!propDef(k).layers.paint) return false;
+      return true;
+    } catch (e) { propList.length = 0; return false; }
+  }
+  /* one parked vehicle: kind, paint, where, the model's turn about y (its nose is -z), and a stretch to fit the footprint */
+  function prop(kind, color, x, z, rotY, sx, sy, sz, y) {
+    if (!PROP_BUILD[kind]) return false;
+    propList.push({ kind: kind, color: color, x: x, y: y || 0, z: z, ry: rotY || 0, sx: sx || 1, sy: sy || 1, sz: sz || 1 });
+    return true;
+  }
+  /* the world is built: draw them */
+  function propsBuild(sceneRef) {
+    if (!propList.length || !sceneRef) return 0;
+    envScene = sceneRef.parent || sceneRef;
+    if (!propMats) {
+      var env = envCube();
+      propMats = {
+        paint: new THREE.MeshPhongMaterial({ color: 0xffffff, shininess: 80, specular: 0x8c8c8c, envMap: env, combine: THREE.MixOperation, reflectivity: 0.18 }),
+        matt: new THREE.MeshLambertMaterial({ vertexColors: true }),
+        /* dark, and solid: there is nothing modelled behind it, and an opaque pane needs no sorting. Both faces, because a pane is one sheet. */
+        glass: new THREE.MeshPhongMaterial({ color: 0x0d1820, shininess: 150, specular: 0xffffff, envMap: env, combine: THREE.MixOperation, reflectivity: 0.34, side: THREE.DoubleSide })
+      };
+    }
+    /* Grouped by kind AND by quarter of the map, each group with a bounding sphere of its own: a quarter of
+       the city that is behind you (or outside the sun's shadow box) is not sent to the card at all. Number
+       plates are two triangles each and are not worth the split. */
+    var by = {}, all = {}, i, k, name, made = 0, far = 0;
+    for (i = 0; i < propList.length; i++) { far = Math.max(far, Math.abs(propList[i].x), Math.abs(propList[i].z)); }
+    var split = far > 125;
+    for (i = 0; i < propList.length; i++) {
+      var pp = propList[i], cell = split ? (pp.x < 0 ? 'w' : 'e') + (pp.z < 0 ? 'n' : 's') : 'all';
+      (by[pp.kind + ':' + cell] || (by[pp.kind + ':' + cell] = [])).push(pp);
+      (all[pp.kind] || (all[pp.kind] = [])).push(pp);
+    }
+    var m4 = new THREE.Matrix4(), l4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3(), col = new THREE.Color();
+    var mat4 = function (p) { q.setFromEuler(e.set(0, p.ry, 0)); return m4.compose(v.set(p.x, p.y, p.z), q, sc.set(p.sx, p.sy, p.sz)); };
+    var tier = (typeof Quality !== 'undefined' && Quality.getTier) ? Quality.getTier() : 'high', shadows = tier !== 'potato' && tier !== 'low';
+    for (k in by) {
+      var L = by[k], kind = k.split(':')[0], def = propDef(kind), cx = 0, cz = 0, rad = 0;
+      for (i = 0; i < L.length; i++) { cx += L[i].x / L.length; cz += L[i].z / L.length; }
+      for (i = 0; i < L.length; i++) rad = Math.max(rad, Math.sqrt((L[i].x - cx) * (L[i].x - cx) + (L[i].z - cz) * (L[i].z - cz)));
+      for (name in def.layers) {
+        /* the kind's vertices are shared; the sphere is this group's */
+        var base = def.layers[name], g = new THREE.BufferGeometry(), an;
+        for (an in base.attributes) g.setAttribute(an, base.attributes[an]);
+        g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 1.5, cz), rad + 7);
+        var im = new THREE.InstancedMesh(g, propMats[name] || propMats.matt, L.length);
+        for (i = 0; i < L.length; i++) { im.setMatrixAt(i, mat4(L[i])); if (name === 'paint') im.setColorAt(i, col.setHex(L[i].color)); }
+        im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        im.castShadow = shadows && name !== 'glass'; im.receiveShadow = false; im.matrixAutoUpdate = false; im.updateMatrix();
+        im.userData.prop = kind; im.userData.sharedGeo = true;
+        sceneRef.add(im); propMeshes.push(im); made++;
+      }
+    }
+    for (k in all) {
+      var A = all[k];
+      propDef(k).decals.forEach(function (d) {
+        var key = d.w + 'x' + d.h, pg = signGeos[key] || (signGeos[key] = new THREE.PlaneGeometry(d.w, d.h));
+        var dm = new THREE.InstancedMesh(pg, signTexture(d.kind, d.text).mat, A.length);
+        q.setFromEuler(e.set(0, d.ry, 0)); l4.compose(v.set(d.x, d.y, d.z), q, sc.set(1, 1, 1));
+        var local = l4.clone();
+        for (i = 0; i < A.length; i++) dm.setMatrixAt(i, mat4(A[i]).multiply(local));
+        dm.instanceMatrix.needsUpdate = true; dm.frustumCulled = false; dm.matrixAutoUpdate = false; dm.updateMatrix();
+        dm.userData.prop = k; dm.userData.sharedGeo = true; dm.userData.sign = true;
+        sceneRef.add(dm); propMeshes.push(dm); made++;
+      });
+    }
+    return made;
   }
   /* built once per type and colour; every vehicle that has it shares the geometry */
   var modelDefs = {}, signGeos = {};
@@ -766,6 +1032,7 @@ var Vehicles = (function () {
           if (FX.groundFire) FX.groundFire(new THREE.Vector3(msg.p[0], msg.p[1] + 0.1, msg.p[2]), 2.6, 7);   // the wreck burns for a while
         }
         if (typeof AudioSys !== 'undefined' && AudioSys.explosion) AudioSys.explosion(at, true);
+        if (msg.mark && typeof Marks !== 'undefined') Marks.add(msg.mark);   /* v2.19: and the ground under it stays burnt */
       }
     } catch (err) { /* the effect is cosmetic */ }
     if (veh) drop(veh);
@@ -1351,6 +1618,8 @@ var Vehicles = (function () {
     offering: function () { return !!nearest; },   // v2.17: a vehicle's own N prompt is up (the train's waits)
            canFire: canFire, aimPenalty: aimPenalty, muzzle: muzzle, ridden: function () { return mine; },
            driving: function () { return !!mine && mySeat === 0; },
+           prop: prop, propsBegin: propsBegin, propsBuild: propsBuild,   /* v2.19: the city's parked vehicles */
+           _props: function () { return propList; }, _propMeshes: function () { return propMeshes; }, _propDef: propDef,
            _list: function () { return list; }, _seat: function () { return mySeat; }, _gauge: gauge, _dial: DIAL, _dialAt: dialAt, _dialStep: dialStep, _build: buildModel, _enterMs: enterMs, _mount: mount, _hullFree: hullFree, _exitSpot: exitSpot };
 })();
 if (typeof window !== 'undefined') window.Vehicles = Vehicles;

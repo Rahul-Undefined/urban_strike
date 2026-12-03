@@ -44,6 +44,7 @@ const MODULES = new Set(['CFG', 'THREE', 'World', 'Avatars', 'Net', 'UI', 'FX', 
   'MapArt',   // v2.13: map wallpapers and the intro film (src/ui/mapart.js)
   'Soundtrack', // v2.15: the recorded track — match start, car radio, menu (src/audio/track.js)
   'Blood',      // v2.16: the pools left where operators die (src/effects/blood.js)
+  'Marks',      // v2.19: the crack a mine leaves and the burn a fire leaves (src/effects/marks.js)
   'PlayerCtl', 'Weapons', 'WeaponModels', 'Pickups', 'Minimap', 'DevHUD',
   'Game', 'Input', 'Districts', 'Access', 'Deco', 'Merge', 'MetroMap', 'RuralMap', 'io',
   'StaticMerge',

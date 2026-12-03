@@ -210,39 +210,6 @@ var FX = (function () {
     }
   }
 
-  // Molotov ground fire: flickering additive flames + looping smoke risers.
-  function groundFire(pos, radius, sec) {
-    for (var i = 0; i < 12; i++) {
-      (function (idx) {
-        var s = new THREE.Sprite(new THREE.SpriteMaterial({ color: idx % 3 ? 0xff7a26 : 0xffc247, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
-        var a = Math.random() * 6.283, rr = Math.sqrt(Math.random()) * radius * 0.85;
-        var bx = pos.x + Math.cos(a) * rr, bz = pos.z + Math.sin(a) * rr, by = pos.y + 0.18;
-        s.position.set(bx, by, bz);
-        var ph = Math.random() * 6.28, sc = 0.5 + Math.random() * 0.7;
-        add(s, sec, function (e, t2) {
-          var f = 0.75 + Math.sin(performance.now() * 0.02 + ph) * 0.25;
-          e.mesh.scale.set(sc * f, sc * (1 + f * 0.7), 1);
-          e.mesh.position.y = by + f * 0.18;
-          e.mesh.material.opacity = (t2 > 0.8 ? (1 - t2) * 5 : 1) * 0.85;
-        });
-      })(i);
-    }
-    for (var j = 0; j < 4; j++) {
-      (function () {
-        var s = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x14100c, transparent: true, opacity: 0.4, depthWrite: false }));
-        var a = Math.random() * 6.283, rr = Math.random() * radius * 0.6;
-        var bx = pos.x + Math.cos(a) * rr, bz = pos.z + Math.sin(a) * rr;
-        s.position.set(bx, pos.y + 0.6, bz);
-        add(s, sec, function (e, t2, dt2) {
-          e.mesh.position.y += dt2 * 0.9;
-          if (e.mesh.position.y > pos.y + 3.4) e.mesh.position.y = pos.y + 0.6;
-          e.mesh.scale.setScalar(0.8 + (e.mesh.position.y - pos.y) * 0.5);
-          e.mesh.material.opacity = 0.4 * (t2 > 0.85 ? (1 - t2) * 6.6 : 1);
-        });
-      })();
-    }
-  }
-
   // Quick soft white fade (respawn feedback) — visual only, no flash audio.
   function softFlash(v) { flashLevel = Math.max(flashLevel, Math.min(0.4, v)); }
 
@@ -386,7 +353,7 @@ var FX = (function () {
     return pos.y <= 2.6 ? 0 : null;                       // open ground, or an airburst: no ring, no scorch
   }
   function rnd(a, b) { return a + Math.random() * (b - a); }
-  function explosion(pos, radius) {
+  function explosion(pos, radius, bare) {                  // `bare` (v2.19): no scorch — a mine leaves a crack of its own, for good
     if (!scene || typeof document === 'undefined') return;
     var R = (typeof radius === 'number' && isFinite(radius) && radius > 0) ? radius : 5;      // a mine's blast is called without one
     var T = blastAssets(), q = blastQuality(), big = R >= 4.5, pop = R < 2.5;
@@ -453,9 +420,11 @@ var FX = (function () {
         billow({ tex: T.smoke[(i + 1) % 3], p: new THREE.Vector3(pos.x, gy + fr * 0.2, pos.z), v: dir.multiplyScalar(R * rnd(2.9, 4.2)), drag: 3.2, lift: 0.7,
           s0: fr * 0.4, s1: fr * rnd(1.0, 1.4), ttl: rnd(1.5, 2.4), delay: 0.08, ramp: RAMP_DUST, floor: gy + fr * 0.25 });
       }
-      var sm = new THREE.MeshBasicMaterial({ map: T.smoke[0], color: 0x070605, transparent: true, opacity: 0.0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      var scorch = new THREE.Mesh(flatGeo, sm); scorch.userData.sharedGeo = true; scorch.position.set(pos.x, gy + 0.03, pos.z); scorch.rotation.y = Math.random() * 6.2832; scorch.scale.set(fr * 1.25, 1, fr * 1.25);
-      add(scorch, 16, function (en, t) { en.mesh.material.opacity = 0.78 * Math.min(1, t * 40) * (t > 0.7 ? (1 - t) / 0.3 : 1); });
+      if (!bare) {
+        var sm = new THREE.MeshBasicMaterial({ map: T.smoke[0], color: 0x070605, transparent: true, opacity: 0.0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        var scorch = new THREE.Mesh(flatGeo, sm); scorch.userData.sharedGeo = true; scorch.position.set(pos.x, gy + 0.03, pos.z); scorch.rotation.y = Math.random() * 6.2832; scorch.scale.set(fr * 1.25, 1, fr * 1.25);
+        add(scorch, 16, function (en, t) { en.mesh.material.opacity = 0.78 * Math.min(1, t * 40) * (t > 0.7 ? (1 - t) / 0.3 : 1); });
+      }
     }
     /* embers: one cloud of points, thrown and falling */
     if (!pop) {
@@ -612,11 +581,6 @@ var FX = (function () {
     shake(Math.max(0, 0.25 - dd * 0.01));
   }
 
-  /* ===== v1.0b - FIRE ZONE =====
-     Twenty metres of ground on fire for ten seconds: a ring of flame boards
-     around the edge, a glowing disc, a light, and rising embers. One handle
-     per zone so fireZoneEnd can put it out early or on time. */
-  var fireZones = {};
   /* ===== v2.3 - THE RECON FLARE: a streak up, then a bright burst that hangs ===== */
   var flareMat = new THREE.SpriteMaterial({ color: 0xff8a3a, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending });
   function reconFlare(from, top, fuseSec) {
@@ -629,65 +593,257 @@ var FX = (function () {
     add(s, 6, function (e, t) { var k = t < 0.1 ? 2 + t * 60 : 8 - t * 5; e.mesh.scale.set(k, k, 1); });
     for (var i = 0; i < 10; i++) { var p = new THREE.Sprite(puffMat); p.userData.sharedMat = true; p.position.copy(at); var a = i / 10 * Math.PI * 2; p.scale.set(1, 1, 1); (function (pp, ang) { add(pp, 2.5, function (e, t) { e.mesh.position.set(at.x + Math.cos(ang) * t * 9, at.y - t * 4, at.z + Math.sin(ang) * t * 9); e.mesh.scale.setScalar(1 + t * 2); }); })(p, a); }
   }
-  function fireZone(d) {
-    if (!d || fireZones[d.id]) return;
-    var c = new THREE.Vector3(d.p[0], d.p[1], d.p[2]), r = d.r || 20, dur = d.dur || 10;
-    var g = new THREE.Group();
-    var disc = new THREE.Mesh(new THREE.CircleGeometry(r, 48),
-      new THREE.MeshBasicMaterial({ color: 0xff5a10, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide }));
-    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.06; g.add(disc);
-    var flames = [];
-    var FM = new THREE.MeshBasicMaterial({ color: 0xff8a20, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
-    var FM2 = new THREE.MeshBasicMaterial({ color: 0xffd040, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false });
-    var n = Math.max(24, Math.round(r * 2.2));
-    for (var i = 0; i < n; i++) {
-      var a = (i / n) * Math.PI * 2, rr = r * (0.55 + Math.random() * 0.45);
-      var h = 1.2 + Math.random() * 1.8;
-      var f = new THREE.Mesh(new THREE.PlaneGeometry(1.4, h), i % 3 ? FM : FM2);
-      f.position.set(Math.cos(a) * rr, h / 2, Math.sin(a) * rr);
-      f.rotation.y = a + Math.PI / 2;
-      f.userData = { a: a, rr: rr, h: h, ph: Math.random() * 6 };
-      g.add(f); flames.push(f);
+  /* ===== v2.19 - FIRE =====
+     Rahul: "The blast animation is top notch, make similar ones for mines
+     blast and mortal fire as well ... the fire should be real."
+
+     What was here: a molotov's fire was twelve plain orange squares bobbing
+     on the spot and four grey ones; a flamethrower's fire zone was a flat
+     orange disc with forty-four upright orange rectangles around its rim.
+
+     Now a fire is built from the same painted billows as the blast, and it
+     BURNS rather than plays once:
+       flames   tongues that start wide and bright at the ground, rise, narrow
+                and cool — white-yellow, yellow, orange, red — over and over
+                for as long as it burns, thickest in the middle
+       glow     additive heat at the base, so the heart of it is white-yellow
+       smoke    dark billows that leave the top and lean with the wind, and
+                go on rising for a few seconds after the last flame
+       embers   sparks carried up on the heat
+       ground   the floor under it lit orange, a faint line at the edge of the
+                ground that will burn you, and one warm flickering lamp
+       an opening SPLASH for a bottle: fire thrown out along the ground from
+       where it broke.
+     It comes up over a third of a second and dies down over the last second
+     and a bit; the black patch it leaves is the server's (Marks).
+
+     Cost. A fire owns a FIXED set of sprites and re-uses them — a tongue that
+     has burnt out is the next tongue — so a burning fire allocates nothing.
+     A molotov is about 52 sprites, a 20 m fire zone 184, counted down by the
+     quality tier (40% on POTATO). The lamp is ONE, pooled, and stands at
+     whichever fire is nearest the camera. */
+  var RAMP_FLAME  = [[0, 1, 0.95, 0.66, 0], [0.10, 1, 0.86, 0.38, 0.96], [0.42, 1, 0.58, 0.13, 0.92], [0.78, 0.80, 0.24, 0.05, 0.6], [1, 0.28, 0.08, 0.04, 0]];
+  var RAMP_FGLOW  = [[0, 1, 0.88, 0.5, 0], [0.12, 1, 0.80, 0.32, 0.6], [0.55, 1, 0.52, 0.10, 0.4], [1, 0.7, 0.16, 0.02, 0]];
+  var RAMP_FSMOKE = [[0, 0.34, 0.20, 0.10, 0], [0.14, 0.20, 0.15, 0.12, 0.58], [0.55, 0.11, 0.10, 0.10, 0.46], [1, 0.07, 0.07, 0.08, 0]];
+  var RAMP_DIRT   = [[0, 0.30, 0.24, 0.17, 0], [0.06, 0.34, 0.27, 0.19, 0.95], [0.5, 0.33, 0.28, 0.21, 0.8], [1, 0.36, 0.32, 0.27, 0]];
+  var fires = [], fireZones = {}, fireLight = null, fireSeq = 0;
+  function fireSpawn(F, P) {
+    var R = F.R, z = F.size, a = Math.random() * 6.2832, rr, sc;
+    P.age = 0; P.on = true; P.s.visible = true;
+    if (P.kind === 2) {                                                         // smoke: leaves the top, leans with the wind
+      rr = R * 0.72 * Math.sqrt(Math.random());
+      P.s.position.set(Math.cos(a) * rr, z * rnd(1.0, 1.9), Math.sin(a) * rr);
+      P.vx = 0.55 + rnd(-0.3, 0.3); P.vz = 0.28 + rnd(-0.3, 0.3); P.vy = rnd(1.5, 2.9) * (0.7 + z * 0.3);
+      P.ttl = rnd(2.2, 3.8); P.s0 = z * rnd(0.9, 1.3); P.s1 = z * rnd(2.4, 3.4); P.asp = 1; P.m.rotation = a; P.spin = rnd(-0.5, 0.5);
+      return;
     }
-    var light = new THREE.PointLight(0xff7a20, 2.2, r * 1.6, 2);
-    light.position.set(0, 3, 0); g.add(light);
-    g.position.copy(c);
-    scene.add(g);
-    fireZones[d.id] = { grp: g, flames: flames, disc: disc, light: light, born: performance.now(), dur: dur };
-    var dd = camera ? camera.position.distanceTo(c) : 99;
-    shake(Math.max(0, 0.3 - dd * 0.01));
+    rr = R * 0.9 * Math.pow(Math.random(), R > 8 ? 0.5 : 0.85);                 // a small fire is thickest in the middle
+    sc = (1.3 - 0.55 * (rr / R)) * rnd(0.85, 1.15);
+    if (P.kind === 0) {                                                         // a tongue of flame: wide at the foot, narrowing as it climbs
+      P.s.position.set(Math.cos(a) * rr, z * sc * 0.5, Math.sin(a) * rr);
+      P.vx = rnd(-0.3, 0.3); P.vz = rnd(-0.3, 0.3); P.vy = z * sc * rnd(1.3, 2.4);
+      P.ttl = rnd(0.5, 0.95); P.s0 = z * sc * rnd(1.25, 1.65); P.s1 = z * sc * rnd(0.45, 0.7); P.asp = rnd(1.3, 1.75);
+      P.m.rotation = rnd(-0.3, 0.3); P.spin = rnd(-0.5, 0.5);
+    } else {                                                                    // the bed of it: low, wide, white-yellow
+      P.s.position.set(Math.cos(a) * rr * 0.8, z * sc * 0.32, Math.sin(a) * rr * 0.8);
+      P.vx = rnd(-0.2, 0.2); P.vz = rnd(-0.2, 0.2); P.vy = z * sc * rnd(0.5, 1.1);
+      P.ttl = rnd(0.4, 0.8); P.s0 = z * sc * rnd(1.6, 2.2); P.s1 = z * sc * rnd(0.8, 1.2); P.asp = rnd(0.7, 1.05);
+      P.m.rotation = rnd(-0.5, 0.5); P.spin = rnd(-0.8, 0.8);
+    }
+  }
+  /* a fire `radius` metres across the ground at `pos`, burning for `sec`. Returns its handle (fireStop puts it out early). */
+  function fire(pos, radius, sec) {
+    if (!scene || typeof document === 'undefined') return null;
+    var T = blastAssets(), q = blastQuality(), R = Math.max(0.8, radius || 3), area = R * R, i, k;
+    var gy = groundBelow(pos); if (gy === null) gy = pos.y;
+    var F = { id: ++fireSeq, R: R, size: Math.max(0.8, Math.min(3.4, 0.75 + R * 0.15)), age: 0, dur: Math.max(0.4, sec || 5), k: 0,
+      parts: [], grp: new THREE.Group(), glow: null, ring: null, pts: null, eP: null, eV: null, eA: null, ne: 0 };
+    F.grp.position.set(pos.x, gy, pos.z);
+    var counts = [Math.max(5, Math.round(Math.min(110, 9 + area * 1.0) * q)), Math.max(3, Math.round(Math.min(34, 4 + area * 0.36) * q)), Math.max(2, Math.round(Math.min(40, 4 + area * 0.3) * q))];
+    for (k = 0; k < 3; k++) for (i = 0; i < counts[k]; i++) {
+      var m = new THREE.SpriteMaterial({ map: k === 0 ? (i % 2 ? T.glow[(i >> 1) % 2] : T.fire[(i >> 1) % 3]) : k === 1 ? T.glow[i % 2] : T.smoke[i % 3], color: 0xffffff,   /* half the tongues are clean flame, half have the blast's dark folds in them */ transparent: true, opacity: 0, depthWrite: false,
+        blending: k === 1 ? THREE.AdditiveBlending : THREE.NormalBlending });
+      var sp = new THREE.Sprite(m); sp.visible = false; F.grp.add(sp);
+      /* `wait`: they do not all start on the same frame, or the fire would pulse */
+      F.parts.push({ s: sp, m: m, kind: k, slot: i / counts[k], ramp: k === 0 ? RAMP_FLAME : k === 1 ? RAMP_FGLOW : RAMP_FSMOKE, on: false, age: 0, ttl: 1, wait: Math.random() * (k === 2 ? 1.2 : 0.5),
+        vx: 0, vy: 0, vz: 0, s0: 1, s1: 1, asp: 1, spin: 0 });
+    }
+    var gm = new THREE.MeshBasicMaterial({ map: T.soft, color: 0xff6a1c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+    F.glow = new THREE.Mesh(flatGeo, gm); F.glow.position.y = 0.05; F.glow.scale.set(R * 1.3, 1, R * 1.3); F.grp.add(F.glow);
+    if (R >= 2.5) {
+      var rm = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+      F.ring = new THREE.Mesh(ringGeo, rm); F.ring.position.y = 0.07; F.ring.scale.set(R, 1, R); F.grp.add(F.ring);
+    }
+    F.ne = Math.max(4, Math.round(Math.min(48, 6 + R * 2.6) * q));
+    F.eP = new Float32Array(F.ne * 3); F.eV = new Float32Array(F.ne * 3); F.eA = new Float32Array(F.ne * 2);
+    for (i = 0; i < F.ne; i++) { F.eP[i * 3 + 1] = -50; F.eA[i * 2] = 1; F.eA[i * 2 + 1] = Math.random() * 0.9; }
+    var eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(F.eP, 3));
+    F.pts = new THREE.Points(eg, new THREE.PointsMaterial({ map: T.soft, color: 0xffa23c, size: 0.2, sizeAttenuation: true, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending }));
+    F.pts.frustumCulled = false; F.grp.add(F.pts);
+    scene.add(F.grp);
+    fires.push(F);
+    return F;
+  }
+  function fireStop(F) { if (F && F.dur > F.age + 0.7) F.dur = F.age + 0.7; }
+  function fireFree(F) {
+    if (F.grp.parent) F.grp.parent.remove(F.grp);
+    for (var i = 0; i < F.parts.length; i++) F.parts[i].m.dispose();
+    F.glow.material.dispose(); if (F.ring) F.ring.material.dispose();
+    F.pts.geometry.dispose(); F.pts.material.dispose();
+  }
+  function updateFires(dt) {
+    if (!fires.length) { if (fireLight && fireLight.intensity !== 0) fireLight.intensity = 0; return; }
+    var now = performance.now() * 0.001, near = null, nd = 1e9, i, j;
+    for (i = fires.length - 1; i >= 0; i--) {
+      var F = fires[i]; F.age += dt;
+      var left = F.dur - F.age, burning = left > 0, alive = 0;
+      var k = Math.min(1, F.age / 0.35) * (left < 1.3 ? Math.max(0, left / 1.3) : 1);
+      F.k = k;
+      for (j = 0; j < F.parts.length; j++) {
+        var P = F.parts[j];
+        if (P.wait > 0) { P.wait -= dt; if (burning) alive++; continue; }
+        P.age += dt;
+        if (!P.on || P.age >= P.ttl) {
+          if (burning && P.slot < k + 0.02) fireSpawn(F, P);
+          else { if (P.on) { P.on = false; P.s.visible = false; } continue; }
+        }
+        alive++;
+        var t = P.age / P.ttl, sz = P.s0 + (P.s1 - P.s0) * (P.kind === 2 ? 1 - (1 - t) * (1 - t) : t);
+        P.s.position.x += P.vx * dt; P.s.position.y += P.vy * dt; P.s.position.z += P.vz * dt;
+        P.s.scale.set(sz, sz * P.asp, 1);
+        applyRamp(P.ramp, t, P.m);
+        P.m.rotation += P.spin * dt;
+      }
+      F.glow.material.opacity = 0.3 * k * (0.8 + 0.2 * Math.sin(now * 11 + F.id * 1.7));
+      if (F.ring) F.ring.material.opacity = 0.34 * k;
+      /* embers: carried up, wandering, re-lit at the ground while it burns */
+      for (j = 0; j < F.ne; j++) {
+        var o = j * 3; F.eA[j * 2 + 1] += dt;
+        if (F.eA[j * 2 + 1] >= F.eA[j * 2]) {
+          if (!burning || Math.random() > k) { F.eP[o + 1] = -50; continue; }
+          var ea = Math.random() * 6.2832, er = F.R * 0.85 * Math.sqrt(Math.random());
+          F.eP[o] = Math.cos(ea) * er; F.eP[o + 1] = 0.3 + Math.random() * F.size; F.eP[o + 2] = Math.sin(ea) * er;
+          F.eV[o] = rnd(-0.7, 0.9); F.eV[o + 1] = rnd(2.2, 5.2); F.eV[o + 2] = rnd(-0.7, 0.9);
+          F.eA[j * 2] = rnd(0.8, 1.7); F.eA[j * 2 + 1] = 0;
+        }
+        F.eV[o] += rnd(-2.2, 2.2) * dt; F.eV[o + 2] += rnd(-2.2, 2.2) * dt;
+        F.eP[o] += F.eV[o] * dt; F.eP[o + 1] += F.eV[o + 1] * dt; F.eP[o + 2] += F.eV[o + 2] * dt;
+      }
+      F.pts.geometry.attributes.position.needsUpdate = true;
+      if (!burning && alive === 0 && left < -1.8) { fireFree(F); fires.splice(i, 1); continue; }
+      if (camera && k > 0.02) { var d = camera.position.distanceTo(F.grp.position) - F.R; if (d < nd) { nd = d; near = F; } }
+    }
+    /* the one lamp stands at the nearest fire */
+    if (near && nd < 70) {
+      if (!fireLight) fireLight = new THREE.PointLight(0xff8a30, 0, 20, 2);
+      if (fireLight.parent !== scene) scene.add(fireLight);
+      fireLight.position.set(near.grp.position.x, near.grp.position.y + 1.2 + near.size * 0.6, near.grp.position.z);
+      fireLight.distance = Math.max(9, Math.min(34, near.R * 2.6));
+      fireLight.intensity = (1.5 + Math.min(1.1, near.R * 0.06)) * near.k * (0.8 + 0.14 * Math.sin(now * 13.1) + 0.06 * Math.sin(now * 31.7));
+    } else if (fireLight) fireLight.intensity = 0;
+  }
+  /* a bottle breaking: fire thrown out along the ground from the point, a flash, and up */
+  function fireSplash(pos, radius) {
+    if (!scene || typeof document === 'undefined') return;
+    var T = blastAssets(), q = blastQuality(), R = Math.max(1.5, radius || 4.6), gy = groundBelow(pos); if (gy === null) gy = pos.y;
+    var c = new THREE.Vector3(pos.x, gy + 0.35, pos.z), n = Math.max(3, Math.round(8 * q)), i, a, dir;
+    var fm = new THREE.SpriteMaterial({ map: T.soft, color: 0xffc468, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending });
+    var fs = new THREE.Sprite(fm); fs.position.copy(c); fs.scale.setScalar(R * 0.5);
+    add(fs, 0.2, function (en, t) { en.mesh.scale.setScalar(R * (0.5 + t * 1.1)); en.mesh.material.opacity = 0.85 * (1 - t) * (1 - t); });
+    for (i = 0; i < n; i++) {
+      a = (i / n) * 6.2832 + rnd(-0.3, 0.3); dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      billow({ tex: T.glow[i % 2], additive: true, p: c.clone(), v: new THREE.Vector3(dir.x * R * rnd(2.4, 3.6), rnd(0.4, 1.4), dir.z * R * rnd(2.4, 3.6)), drag: 4.0, lift: 0.8,
+        s0: R * 0.16, s1: R * rnd(0.34, 0.5), ttl: rnd(0.45, 0.75), ramp: RAMP_SURGE, floor: gy + 0.2 });
+      if (i % 2 === 0) billow({ tex: T.fire[i % 3], p: c.clone(), v: new THREE.Vector3(dir.x * R * 1.1, rnd(2.6, 5.2), dir.z * R * 1.1), drag: 3.2, lift: 1.0,
+        s0: R * 0.2, s1: R * rnd(0.4, 0.58), ttl: rnd(0.5, 0.8), ramp: RAMP_BODY, floor: gy + 0.2 });
+    }
+    if (!blastLight) blastLight = new THREE.PointLight(0xffc452, 0, 30, 2);
+    if (blastLight.parent !== scene) scene.add(blastLight);
+    if (blastLightT <= 0.05) { blastLight.position.set(c.x, c.y + 0.8, c.z); blastLight.distance = Math.max(8, R * 3); blastLightI = 2.6; blastLightT = 0.3; blastLight.userData.t0 = 0.3; blastLight.intensity = blastLightI; }
+  }
+  /* The old name, kept for its callers. Anything smaller than a campfire is the lick of flame where a
+     flamethrower's stream lands, drawn many times a second: two billows, not a fire. */
+  function groundFire(pos, radius, sec) {
+    if (!scene || typeof document === 'undefined') return null;
+    if (!(radius >= 1.2)) {
+      var T = blastAssets(), z = Math.max(0.5, (radius || 0.7) * 1.1), c = new THREE.Vector3(pos.x, pos.y + 0.15, pos.z);
+      billow({ tex: T.fire[(Math.random() * 3) | 0], p: c, v: new THREE.Vector3(rnd(-0.4, 0.4), rnd(1.2, 2.4), rnd(-0.4, 0.4)), drag: 1.5, lift: 1.2, s0: z, s1: z * 0.5, ttl: Math.max(0.25, sec || 0.35), ramp: RAMP_FLAME });
+      billow({ tex: T.glow[(Math.random() * 2) | 0], additive: true, p: c.clone(), v: new THREE.Vector3(0, 0.8, 0), drag: 1.5, lift: 0.6, s0: z * 1.2, s1: z * 0.6, ttl: Math.max(0.2, (sec || 0.35) * 0.8), ramp: RAMP_FGLOW });
+      return null;
+    }
+    return fire(pos, radius, sec);
+  }
+  /* ===== v2.19 - A MINE =====
+     Rahul: "Mine should be a huge blast where the land should show a crack."
+     The blast is the v2.18 one at its largest — fireball, stem and cap — and
+     because this one comes OUT OF THE GROUND it brings the ground with it: a
+     column of earth thrown straight up that falls back, clods you can watch
+     land, and dust rolling out low in every direction. The crack it leaves is
+     the server's (Marks): it is still there at the end of the match. */
+  var clodGeo = null, clodMat = null;
+  function mineBlast(pos) {
+    if (!scene || typeof document === 'undefined') return;
+    var R = 11;
+    explosion(pos, R, true);
+    var T = blastAssets(), q = blastQuality(), gy = groundBelow(pos); if (gy === null) gy = pos.y;
+    var c = new THREE.Vector3(pos.x, gy + 0.3, pos.z), i, a, dir, n;
+    /* the earth: up, and back down */
+    n = Math.max(4, Math.round(11 * q));
+    for (i = 0; i < n; i++) {
+      a = Math.random() * 6.2832;
+      billow({ tex: T.smoke[i % 3], p: c.clone().add(new THREE.Vector3(Math.cos(a) * rnd(0, 0.8), 0, Math.sin(a) * rnd(0, 0.8))), v: new THREE.Vector3(Math.cos(a) * rnd(0.5, 3.5), rnd(13, 26), Math.sin(a) * rnd(0.5, 3.5)), drag: 1.5, lift: -9.5,
+        s0: rnd(0.8, 1.3), s1: rnd(2.6, 4.2), ttl: rnd(1.7, 2.6), delay: i * 0.012, ramp: RAMP_DIRT, floor: gy + 0.3, spin: 1.6 });
+    }
+    /* dust, low and wide */
+    n = Math.max(5, Math.round(12 * q));
+    for (i = 0; i < n; i++) {
+      a = (i / n) * 6.2832 + rnd(-0.25, 0.25); dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      billow({ tex: T.smoke[(i + 1) % 3], p: new THREE.Vector3(pos.x, gy + 0.6, pos.z), v: dir.multiplyScalar(rnd(15, 25)), drag: 2.4, lift: 0.5,
+        s0: 1.2, s1: rnd(3.6, 5.2), ttl: rnd(2.4, 3.6), delay: 0.05, ramp: RAMP_DUST, floor: gy + 0.7 });
+    }
+    /* clods: thrown, turning, landing */
+    if (!clodGeo) { clodGeo = new THREE.BoxGeometry(0.3, 0.2, 0.26); clodMat = new THREE.MeshLambertMaterial({ color: 0x3d342a }); }
+    n = Math.max(5, Math.round(16 * q));
+    for (i = 0; i < n; i++) (function () {
+      var mc = new THREE.Mesh(clodGeo, clodMat); mc.userData.sharedGeo = true; mc.userData.sharedMat = true;
+      var a2 = Math.random() * 6.2832, sp = rnd(2.5, 9), v = new THREE.Vector3(Math.cos(a2) * sp, rnd(8, 17), Math.sin(a2) * sp), sx = rnd(0.5, 1.5), rx = rnd(-9, 9), rz = rnd(-9, 9), down = false;
+      mc.position.copy(c); mc.scale.setScalar(sx);
+      add(mc, rnd(3.2, 4.4), function (en, t, dt) {
+        if (down) { if (t > 0.85) en.mesh.scale.setScalar(sx * Math.max(0.01, (1 - t) / 0.15)); return; }
+        v.y -= 16 * dt; en.mesh.position.addScaledVector(v, dt); en.mesh.rotation.x += rx * dt; en.mesh.rotation.z += rz * dt;
+        if (en.mesh.position.y < gy + 0.08 * sx && v.y < 0) { en.mesh.position.y = gy + 0.08 * sx; down = true; }
+      });
+    })();
+    /* a second, slower ring: the ground wave */
+    var rm = new THREE.MeshBasicMaterial({ color: 0xcdb48a, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
+    var ring = new THREE.Mesh(ringGeo, rm); ring.userData.sharedGeo = true; ring.position.set(pos.x, gy + 0.1, pos.z); ring.scale.setScalar(0.6);
+    add(ring, 0.7, function (en, t) { var g2 = 1 - (1 - t) * (1 - t); en.mesh.scale.set(0.6 + g2 * R * 2.1, 1, 0.6 + g2 * R * 2.1); en.mesh.material.opacity = 0.4 * (1 - t); });
+    var d = camera ? camera.position.distanceTo(pos) : 99;
+    shake(Math.max(0, 0.7 - d * 0.014));
+  }
+  /* ===== FIRE ZONES ===== ground the SERVER has set on fire: a flamethrower's kill (20 m, v1.0b) or a
+     molotov (v2.19: its fire is the server's too). One handle per zone so fireZoneEnd can put it out. */
+  function fireZone(d) {
+    if (!d || !d.p || fireZones[d.id]) return;
+    var c = new THREE.Vector3(d.p[0], d.p[1], d.p[2]);
+    var F = fire(c, d.r || 20, d.dur || 10);
+    if (!F) return;
+    fireZones[d.id] = F;
+    if (d.k !== 'molotov') { var dd = camera ? camera.position.distanceTo(c) : 99; shake(Math.max(0, 0.3 - dd * 0.01)); }
   }
   function fireZoneEnd(id) {
-    var z = fireZones[id];
-    if (!z) return;
-    scene.remove(z.grp);
-    z.grp.traverse(function (o) { if (o.geometry) o.geometry.dispose(); if (o.material && o.material.dispose) o.material.dispose(); });
+    var F = fireZones[id];
+    if (!F) return;
+    fireStop(F);
     delete fireZones[id];
   }
-  function fireZonesReset() { for (var id in fireZones) fireZoneEnd(id); }
-  function updateFireZones(dt) {
-    var t = performance.now() * 0.001;
-    for (var id in fireZones) {
-      var z = fireZones[id];
-      var age = (performance.now() - z.born) / 1000;
-      var fade = age > z.dur - 1.5 ? Math.max(0, (z.dur - age) / 1.5) : 1;
-      for (var i = 0; i < z.flames.length; i++) {
-        var f = z.flames[i], u = f.userData;
-        var sc = 0.75 + 0.35 * Math.sin(t * 9 + u.ph);
-        f.scale.set(1, sc * fade + 0.01, 1);
-        f.position.y = (u.h * sc * fade) / 2;
-      }
-      z.disc.material.opacity = 0.32 * fade;
-      z.light.intensity = 2.2 * fade * (0.85 + 0.15 * Math.sin(t * 13));
-      if (camera && camera.position.distanceTo(z.grp.position) < 22 && Math.random() < 0.3) {
-        // rising embers
-        var e = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 0.06), new THREE.MeshBasicMaterial({ color: 0xffb040 }));
-        var a = Math.random() * Math.PI * 2, rr = Math.random() * 20;
-        e.position.set(z.grp.position.x + Math.cos(a) * rr, z.grp.position.y + 0.3, z.grp.position.z + Math.sin(a) * rr);
-        add(e, 1.2, function (ev, tt, dt2) { ev.mesh.position.y += 2.4 * dt2; ev.mesh.material.opacity = 1 - tt; });
-      }
-    }
+  /* a new match: every fire is out, at once */
+  function fireZonesReset() {
+    for (var i = 0; i < fires.length; i++) fireFree(fires[i]);
+    fires.length = 0; fireZones = {};
+    if (fireLight) fireLight.intensity = 0;
   }
+  function updateFireZones(dt) { updateFires(dt); }
 
   /* v1.0j: the zone's red edge — a persistent vignette while outside. */
   var zoneEdgeEl = null;
@@ -798,6 +954,7 @@ var FX = (function () {
     init: init, initDOM: initDOM, update: update,
     tracer: tracer, impact: impact, bloodPuff: bloodPuff, muzzle: muzzle, shell: shell,
     damageNumber: damageNumber, pickupBurst: pickupBurst, softFlash: softFlash, groundFire: groundFire,
+    fire: fire, fireStop: fireStop, fireSplash: fireSplash, mineBlast: mineBlast, _fires: function () { return fires; },   /* v2.19 */
     explosion: explosion, smokeCloud: smokeCloud, reconFlare: reconFlare, reconBurst: reconBurst,   /* v2.3 */
     shake: shake, applyShake: applyShake,
     damageFlash: damageFlash, damageDirection: damageDirection,

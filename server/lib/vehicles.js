@@ -120,7 +120,7 @@ module.exports = function initVehicles(ctx) {
     const pellets = W.pellets ? Math.max(1, Math.min(W.pellets, d.n | 0 || Math.ceil(W.pellets * 0.6))) : 1;
     const dmg = W.dmg * pellets * (explosive ? (T.blast || 6) : T.armor);
     v.hp -= dmg; v.dirty = true;
-    if (v.hp <= 0) destroy(room, v, shooter);
+    if (v.hp <= 0) destroy(room, v, shooter, undefined, explosive ? 'rocket' : undefined);
   }
   /* the hull is spent: everyone aboard dies with it.
 
@@ -134,11 +134,16 @@ module.exports = function initVehicles(ctx) {
      A wreck is not a bullet. Whoever is aboard dies, whoever fired. The kill
      is CREDITED only to an enemy who destroyed it; a team-mate's rounds, your
      own, or a train (`cause`) leave it a death that nobody scores. */
-  function destroy(room, v, by, cause) {
+  /* v2.19: `blast` says the hull was finished by an explosion ('frag', 'rocket',
+     'c4', 'mine'). The death is still tagged "vehicle" — that is what killed
+     them — but the scorecard's BLAST (or MINES) column counts it for whoever
+     set the explosion off. */
+  function destroy(room, v, by, cause, blast) {
     const S = room.veh; if (!S) return;
     const i = S.list.indexOf(v); if (i < 0) return;
     S.list.splice(i, 1);
-    io.to(room.code).emit('vehBoom', { id: v.id, p: [v.x, v.y, v.z] });
+    io.to(room.code).emit('vehBoom', { id: v.id, p: [v.x, v.y, v.z],
+      mark: ctx.mark ? ctx.mark(room, [v.x, v.y, v.z], 1, 6.5) : null });   /* v2.19: the wreck's fire leaves its burn for the rest of the match */
     const teams = !!ctx.modeInfo(room).teams;
     v.seats.forEach(pid => {
       const q = pid && room.players.get(pid);
@@ -146,6 +151,9 @@ module.exports = function initVehicles(ctx) {
       const enemy = !!(by && by.id !== pid && !(teams && by.team && by.team === q.team));
       q.protUntil = 0;
       ctx.applyDamage(room, q, 999, enemy ? by.id : pid, cause || 'vehicle', false, true);
+      if (enemy && blast && !q.alive && typeof by.kills === 'number') {
+        if (blast === 'mine') by.mineKills = (by.mineKills | 0) + 1; else by.blastKills = (by.blastKills | 0) + 1;
+      }
     });
     S.respawns.push({ at: now() + V.respawnSec * 1000, type: v.type });
     S.full = true;
@@ -244,7 +252,7 @@ module.exports = function initVehicles(ctx) {
       const v = S.list[i];
       if (hullDist(v, pos) > B.reach) continue;
       v.hp -= dmg; v.dirty = true; n++;
-      if (v.hp <= 0) destroy(room, v, by || null);
+      if (v.hp <= 0) destroy(room, v, by || null, undefined, kind);
     }
     return n;
   }

@@ -175,7 +175,7 @@ console.log('--- C. the wiring ---');
   ok(th.indexOf('blastCredit') > th.indexOf('fragThrows > CFG.fragCountFor'), 'and only AFTER the arena stock check, so a ninth frag on Killhouse earns none');
   const bl = sv.slice(sv.indexOf("socket.on('blast'"), sv.indexOf("socket.on('heliLand'"));
   ok(/if \(d\.w !== 'rocket' && \(p\.blastCredit \| 0\) > 0\) \{ p\.blastCredit--; Vehicles\.blastAt\(room, p, pos, 'frag'\); \}/.test(bl), 'a reported explosion damages hulls only by spending a credit — never for a rocket, never unpaid');
-  ok(/riding: \(room, id\) => Vehicles\.riding\(room, id\)/.test(sv) && (sv.match(/vehBlast: \(room, by, pos, kind\) => Vehicles\.blastAt\(room, by, pos, kind\)/g) || []).length === 2, 'mines and hazards are both handed the rider check and the hull');
+  ok(/riding: \(room, id\) => Vehicles\.riding\(room, id\)/.test(sv) && (sv.match(/vehBlast: \(room, by, pos, kind\) => Vehicles\.blastAt\(room, by, pos, kind\)/g) || []).length >= 2, 'mines and hazards are both handed the rider check and the hull (v2.19: and so are the bots, for their frags)');
   ok(/var fragRule = weaponName === 'frag' && typeof Vehicles !== 'undefined';/.test(sy) && /if \(fragRule && Vehicles\.isRider && Vehicles\.isRider\(id\)\) return;/.test(sy) && /sd < selfR && !\(fragRule && myVehicle\(\)\)/.test(sy),
     'the client sends no frag claim for a rider, nor for itself in a seat (no false hitmarker)');
   ok(/Net\.blast\(\{ p: \[pos\.x, pos\.y, pos\.z\], w: \(p\.kind === 'seeker' \|\| p\.kind === 'rocket'\) \? 'rocket' : 'frag' \}\)/.test(sy), 'and tells the server where each of its own frags went off');

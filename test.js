@@ -1379,14 +1379,34 @@ function phase4(done) {
     aPos = [bPos[0] + 2, bPos[1], bPos[2]];
     let hits = 0, lastHp = null;
     B.on('damaged', (d) => { hits++; lastHp = d.hp; });
+    /* ===== v2.19 - A MOLOTOV'S FIRE IS THE SERVER'S =====
+       This step used to send two 500-point molotov damage claims and check
+       that the server clamped the first to 95 and throttled the second. A
+       client's claim for a molotov is no longer a hit at all: the thrower's
+       client says where the bottle broke ('burn', paid for by the 'throw'),
+       and the server burns whoever stands in the fire — 15 a tick, the same
+       through any vest. So: (1) claims do nothing, (2) a 'burn' nobody threw
+       lights nothing, (3) a thrown one burns B at exactly the tick rate
+       whatever B looted, and stops when B steps out. B is left worn down
+       for the sniper check that follows, as before. */
+    const MOL = CFG.THROWS.molotov, TICK = Math.ceil(MOL.burnDps * MOL.tickSec);
     setTimeout(() => {
       A.emit('hit', { victim: B.id, w: 'molotov', part: 'body', pellets: 1, dmg: 500, vp: bPos });
-      setTimeout(() => A.emit('hit', { victim: B.id, w: 'molotov', part: 'body', pellets: 1, dmg: 500, vp: bPos }), 150); // throttled window
+      setTimeout(() => A.emit('hit', { victim: B.id, w: 'molotov', part: 'body', pellets: 1, dmg: 500, vp: bPos }), 150);
       setTimeout(() => {
-        const taken = 100 - lastHp;
-        const maxAbsorb = CFG.ARMOR[3].absorb; // victim may have looted any vest at spawn
-        ok(hits === 1 && taken <= CFG.THROWS.molotov.dmg && taken >= Math.floor(CFG.THROWS.molotov.dmg * (1 - maxAbsorb)),
-          'molotov clamped to ' + CFG.THROWS.molotov.dmg + ' (sent 500) + ticks throttled [hits=' + hits + ' taken=' + taken + ']');
+        ok(hits === 0, 'a client\'s molotov damage claim is not a hit (sent 500, twice) [hits=' + hits + ']');
+        const fireAt = [bPos[0] - 4.0, bPos[1] - 0.9, bPos[2]];      // B is 4.0 m from its middle (inside the 4.6); A, 2 m beyond B, is outside
+        A.emit('burn', { p: fireAt }, (r0) => {
+          ok(r0 && r0.ok === false, 'a "burn" with no bottle thrown lights nothing');
+          let zone = null; B.once('fireZone', (z) => { zone = z; });
+          A.emit('throw', { type: 'molotov', o: aPos, v: [-6, 4, 0] });
+          setTimeout(() => A.emit('burn', { p: fireAt }), 80);
+          /* B stands in it for one tick and a bit, then steps out (2 m: a move the server accepts) */
+          setTimeout(() => { bPos = [bPos[0] + 2, bPos[1], bPos[2]]; aPos = [bPos[0] + 2, bPos[1], bPos[2]]; }, 80 + MOL.tickSec * 1000 + 160);
+          setTimeout(() => {
+            const taken = 100 - lastHp;
+            ok(zone && zone.k === 'molotov' && hits >= 1 && hits <= 3 && taken === hits * TICK,
+              'a thrown molotov\'s fire burns on the server: ' + TICK + ' a tick, the same whatever vest the victim looted, and stops when they step out [ticks=' + hits + ' taken=' + taken + ']');
         // v4.7 combat: sniper headshot lethality on the worn-down B, then a
         // clean legs-multiplier ratio on the respawned (full-hp) B.
         let died = null;
@@ -1424,6 +1444,8 @@ function phase4(done) {
           B.on('spawn', waitSpawn);
           setTimeout(() => B.emit('respawn'), CFG.MATCH.respawnDelay * 1000 + 300); // death timer, then request (v15.0: derived)
         }, 450);
+          }, 80 + MOL.tickSec * 1000 + 160 + 650);
+        });
       }, 600);
     }, 400);
   }

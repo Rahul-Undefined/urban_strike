@@ -80,7 +80,7 @@ module.exports = function initHazards(ctx) {
     if (!room.fireZones) room.fireZones = [];
     const S = F();
     const t = now();
-    const recent = room.fireZones.find(z => z.owner === owner.id && t - z.born < S.cooldown * 1000);
+    const recent = room.fireZones.find(z => z.owner === owner.id && z.kind !== 'molotov' && t - z.born < S.cooldown * 1000);   /* v2.19: a molotov's fire is not a flamethrower's cooldown */
     if (recent) return null;
     const z = {
       id: room.nextFireId = (room.nextFireId || 1) + 1,
@@ -88,7 +88,42 @@ module.exports = function initHazards(ctx) {
       born: t, until: t + S.dur * 1000, lastTick: 0
     };
     room.fireZones.push(z);
-    io.to(room.code).emit('fireZone', { id: z.id, p: [z.x, z.y, z.z], r: S.radius, dur: S.dur, by: owner.id });
+    io.to(room.code).emit('fireZone', { id: z.id, p: [z.x, z.y, z.z], r: S.radius, dur: S.dur, by: owner.id,
+      mark: ctx.mark ? ctx.mark(room, [z.x, z.y, z.z], 1, S.radius * 1.1) : null });   /* v2.19: the ground stays burnt */
+    return z;
+  }
+  /* ===== v2.19 - A MOLOTOV'S FIRE IS THE SERVER'S =====
+     Rahul: "the fire should be real and damaging on all the modes."
+     Until now a molotov's fire burned only while its THROWER's client kept
+     sending a damage claim every 0.45 s — so it stopped hurting anybody the
+     moment the thrower died (the server drops a dead player's claims), it was
+     worth 6 a tick against a vest that soaked it, and standing in it for the
+     whole five seconds cost 66 of 100. A fire that cannot kill and goes out
+     when its owner does is not a fire.
+     Now the thrower's client says once where the bottle broke ('burn'), and
+     the fire is a zone here like the flamethrower's: it burns for burnSec
+     whoever lives or dies, takes burnDps off everyone it is hostile to who
+     stands in it — and off its own thrower — straight through a vest (combat.js), and
+     whoever the bottle broke on takes `dmg` at once. Same in every mode: this
+     is the only path a molotov's damage has. */
+  function burn(room, owner, pos) {
+    const M = CFG.THROWS.molotov;
+    if (!owner || !Array.isArray(pos) || pos.length !== 3 || pos.some(v => typeof v !== 'number' || !isFinite(v))) return null;
+    if (!room.fireZones) room.fireZones = [];
+    const t = now();
+    const z = { id: room.nextFireId = (room.nextFireId || 1) + 1, x: pos[0], y: pos[1], z: pos[2], owner: owner.id, team: owner.team || null,
+      born: t, until: t + M.burnSec * 1000, lastTick: t, kind: 'molotov', r: M.radius };
+    room.fireZones.push(z);
+    io.to(room.code).emit('fireZone', { id: z.id, p: [z.x, z.y, z.z], r: M.radius, dur: M.burnSec, by: owner.id, k: 'molotov',
+      mark: ctx.mark ? ctx.mark(room, [z.x, z.y, z.z], 1, M.radius * 1.9) : null });
+    /* whoever it broke on */
+    let best = null, bd = (M.directRadius || 1.3);
+    for (const q of room.players.values()) {
+      if (q.id === owner.id || !hostile(room, z.owner, z.team, q)) continue;
+      const d = Math.hypot(q.pos[0] - z.x, q.pos[1] - z.y - 0.9, q.pos[2] - z.z);
+      if (d < bd) { bd = d; best = q; }
+    }
+    if (best && !(ctx.riding && ctx.riding(room, best.id))) applyDamage(room, best, M.dmg, z.owner, 'molotov', false, false);   // an amount, through armour (combat.js: fire) — not a kill switch
     return z;
   }
   function tickFire(room) {
@@ -98,6 +133,21 @@ module.exports = function initHazards(ctx) {
     for (let i = zones.length - 1; i >= 0; i--) {
       const z = zones[i];
       if (t >= z.until) { zones.splice(i, 1); io.to(room.code).emit('fireZoneEnd', { id: z.id }); continue; }
+      if (z.kind === 'molotov') {                         /* v2.19: a molotov's fire — burnDps, through a vest, its thrower included */
+        const MO = CFG.THROWS.molotov, step = (MO.tickSec || 0.45) * 1000;
+        if (t - z.lastTick < step) continue;
+        z.lastTick = t;
+        const dmg = Math.ceil(MO.burnDps * (MO.tickSec || 0.45));
+        for (const q of room.players.values()) {
+          if (!q.alive || q.connected === false) continue;
+          if (q.id !== z.owner && !hostile(room, z.owner, z.team, q)) continue;
+          const mx = q.pos[0] - z.x, mz = q.pos[2] - z.z;
+          if (mx * mx + mz * mz > z.r * z.r || Math.abs(q.pos[1] - 0.9 - z.y) > 2.2) continue;
+          if (ctx.riding && ctx.riding(room, q.id)) continue;   // aboard a vehicle the fire is under the floor, not on you
+          applyDamage(room, q, dmg, z.owner, 'molotov', false, false);
+        }
+        continue;
+      }
       if (t - z.lastTick < 250) continue;
       z.lastTick = t;
       for (const q of room.players.values()) {
@@ -250,5 +300,5 @@ module.exports = function initHazards(ctx) {
   function tick(room) { tickFire(room); tickBombs(room); tickTrain(room); }
   function reset(room) { room.fireZones = []; room.bombs = []; room.trainSched = null; room.trainScheds = null; }
 
-  return { ignite, plant, tick, reset, roofAbove, segmentBlocked, tickTrain };
+  return { ignite, burn, plant, tick, reset, roofAbove, segmentBlocked, tickTrain };
 };

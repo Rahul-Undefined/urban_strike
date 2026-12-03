@@ -320,7 +320,7 @@
                 stock AND the carry cap on an arena (CFG.fragCountFor). 5 elsewhere. */
              countArena: 1 },   /* v1.0z: 2 -> 5 (Rahul) */
     smoke: { label: 'Smoke', dur: 12, radius: 5.5, fuse: 1.4, count: 1, throwVel: 14 },
-    molotov: { label: 'Molotov', dmg: 95, burnDps: 12, burnSec: 5, radius: 4.6, tickSec: 0.45, fuse: 99, count: 3, maxCarry: 6, throwVel: 13, impact: true },
+    molotov: { label: 'Molotov', dmg: 95, burnDps: 32, burnSec: 6, radius: 4.6, tickSec: 0.45, directRadius: 1.3, fuse: 99, count: 3, maxCarry: 6, throwVel: 13, impact: true },
     flash: { label: 'Flash', radius: 15, blind: 3.2, fuse: 1.4, count: 1, throwVel: 16 }
   };
 

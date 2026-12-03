@@ -566,6 +566,7 @@ var Game = (function () {
       var built = buildWorld((d.settings && d.settings.map) || 'urban', d.pickups);
       try { if (built && window.Vehicles && d.vehicles) Vehicles.sync(d.vehicles); } catch (e) { reportError('vehicles', e); }   /* v2.13 */
       try { if (built && window.Blood && d.blood) Blood.sync(d.blood); } catch (e) { reportError('blood', e); }                  /* v2.16 */
+      try { if (built && window.Marks && d.marks) Marks.sync(d.marks); } catch (e) { reportError('marks', e); }                  /* v2.19 */
       try {
         var teams = CFG.MODES[d.settings.mode] && CFG.MODES[d.settings.mode].teams;
         UI.setKillTarget(killTargetLabel(d.settings.killTarget, teams));
@@ -605,6 +606,7 @@ var Game = (function () {
       Pickups.init(pickups);
       if (window.Vehicles) Vehicles.init(scene);   /* v2.13: empty until the server's list arrives (matchStart, or the next keyframe on a rejoin) */
       if (window.Blood) Blood.init(scene);         /* v2.16: a clean floor; pools arrive with deaths (and with matchStart for a late joiner) */
+      if (window.Marks) Marks.init(scene);         /* v2.19: and unbroken ground; cracks and burns arrive the same two ways */
       Minimap.init();
       if (!gameplayBound) { Net.bindGameplayEvents(); gameplayBound = true; }
       AudioSys.ambient();
@@ -932,6 +934,7 @@ var Game = (function () {
       if (riding) wu = { speedMult: 1, aiming: false, crossGap: wu.crossGap, adsFov: 75, scoped: false };
       if (window.Vehicles) step('vehicles', function () { Vehicles.update(dt); });
       if (window.Blood) step('blood', function () { Blood.update(dt); });   /* v2.16: returns at once unless a pool is spreading */
+      if (window.Marks) step('marks', function () { Marks.update(dt); });   /* v2.19: the same, for a burn that is still spreading */
 
       step('player', function () {
         if (riding) Vehicles.drive(dt, Input);

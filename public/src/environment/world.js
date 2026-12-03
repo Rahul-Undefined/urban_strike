@@ -361,7 +361,11 @@ var World = (function () {
     m.castShadow = opts.cast !== false;
     m.receiveShadow = opts.recv !== false;
     m.matrixAutoUpdate = false; m.updateMatrix();
-    scene.add(m);
+    /* v2.19: a GHOST is a box that is there and not drawn — the hull of a parked
+       vehicle whose looks are now a model (Vehicles.prop). It is logged, it
+       collides and it is on the minimap exactly as before; it is simply never
+       added to the scene. */
+    if (opts.ghost) m.userData.ghost = true; else scene.add(m);
     if (opts.collide !== false) {
       var W = w, D = d;
       if (opts.rotY) {
@@ -1808,13 +1812,32 @@ World.build = function (sceneRef, opts) {
   container(40, 28.5, false, M.contBlue, false);
   container(30, 31, false, M.contGray, false);
 
-  /* ===== VEHICLES ===== */
+  /* ===== VEHICLES =====
+     v2.19 (Rahul: "the vehicles which are currently been there needs to be
+     made real like the urban big vehicles ... on all bus stand, roads and
+     everywhere"). Every builder below still lays down the SAME boxes — they
+     are the vehicle's colliders, and the server builds this map from this
+     file too — but when the page can draw models (PROPS) the boxes are ghosts
+     and the vehicle you see is Vehicles.prop: the driving sedan and bus, and
+     a van, a lorry and a police 4x4 made the same way. Without models (the
+     server, a headless gate) the boxes are drawn as they always were.
+     A model's nose is -z; each builder says which way its boxes faced. */
+  var PROPS = false;
+  try { PROPS = typeof Vehicles !== 'undefined' && !!Vehicles.propsBegin && Vehicles.propsBegin() === true; } catch (e) { PROPS = false; }
+  World._props = PROPS;
+  var GH = PROPS ? { ghost: true } : undefined;
+  function ghosted(o) { if (!PROPS) return o; var g = { ghost: true }; if (o) for (var k in o) g[k] = o[k]; return g; }
+  /* which of a short list a vehicle at (x, z) wears: the same on every screen, different down a row */
+  function pick(list, x, z) { var h = Math.abs(Math.round(x * 7.3 + z * 13.7)); return list[h % list.length]; }
+  var VAN_PAINT = [0xe4e2dc, 0xb8b0a0, 0x9a2a26, 0x2f5a7a, 0xd3a52a], TRUCK_PAINT = [0xd6d9dc, 0x24517c, 0x8f2b24, 0x2d6a41, 0xc97c1c],
+      BUS_PAINT = [0x2e5f8a, 0xa8322a, 0x2c7448, 0xcf9a22];
   function vpart(cx, cz, r, dx, dz, cy, w, h, d, mat, opts) {
     var px = r ? -dz : dx, pz = r ? dx : dz;
     var W = r ? d : w, D = r ? w : d;
-    return box(cx + px, cy, cz + pz, W, h, D, mat, opts);
+    return box(cx + px, cy, cz + pz, W, h, D, mat, ghosted(opts));
   }
   function wheels(cx, cz, r, halfL, halfW, rad) {
+    if (PROPS) return;
     [[-halfL, -halfW], [halfL, -halfW], [-halfL, halfW], [halfL, halfW]].forEach(function (o) {
       var px = r ? -o[1] : o[0], pz = r ? o[0] : o[1];
       var m = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad, 0.28, 10), M.tire);
@@ -1833,6 +1856,8 @@ World.build = function (sceneRef, opts) {
     vpart(cx, cz, r, 0, 0, 0.67, 4.2, 0.7, 1.9, paint);
     vpart(cx, cz, r, -0.2, 0, 1.3, 2.2, wreck ? 0.3 : 0.56, 1.7, wreck ? paint : M.carGlass);
     wheels(cx, cz, r, 1.4, 0.85, 0.33);
+    /* the boxes' bonnet is toward +x (or +z when turned); a burnt-out one is the same car, black */
+    if (PROPS) Vehicles.prop('car', wreck ? 0x231f1c : paint.color.getHex(), cx, cz, r ? Math.PI : -Math.PI / 2, 1, wreck ? 0.9 : 0.97, 0.925);
   }
   /* Single definition. districts-outer.js carried a byte-identical copy that
      minted its own six materials; it now calls this one through T.bus. */
@@ -1842,6 +1867,12 @@ World.build = function (sceneRef, opts) {
         VLR = M.taillight, VBUS = M.busBody, VROOF = M.busRoof;
     var RY = r, CC = Math.cos(RY), SS = Math.sin(RY);
     function OFF(dx, dz) { return [cx + dx * CC - dz * SS, cz + dx * SS + dz * CC]; }
+    if (PROPS) {
+      /* the hull is the only one of these boxes that ever collided; its lamps were toward +z */
+      box(cx, 1.15, cz, 2.45, 1.2, 8.9, VBUS, { rotY: RY, ghost: true });
+      Vehicles.prop('bus', pick(BUS_PAINT, cx, cz), cx, cz, (RY || 0) + Math.PI, 0.93, 0.82, 0.848);
+      return;
+    }
     /* v1.0d (Rahul, screenshot at the Bus Terminal): the roof slab sat at
        2.63-2.73 over a window band that ended at 1.99 — a 64 cm gap of sky
        between the glass and the roof, so every bus looked like three parts
@@ -1878,12 +1909,14 @@ World.build = function (sceneRef, opts) {
     vpart(cx, cz, r, -2.6, 0, 1.35, 2.2, 2.3, 2.4, M.cargoWood);
     vpart(cx, cz, r, 1.1, 0, 1.75, 4.6, 2.9, 2.5, M.contGray);
     wheels(cx, cz, r, 2.6, 1.05, 0.44);
+    if (PROPS) Vehicles.prop('truck', pick(TRUCK_PAINT, cx, cz), cx, cz, r ? 0 : Math.PI / 2);      // cab toward -x (-z when turned)
   }
   function van(cx, cz, r) {
     var paint = M.vanBody;
     vpart(cx, cz, r, 0.35, 0, 1.35, 4.0, 2.1, 2.2, paint);
     vpart(cx, cz, r, -2.15, 0, 0.95, 1.0, 1.3, 2.1, paint);
     wheels(cx, cz, r, 1.7, 0.95, 0.36);
+    if (PROPS) Vehicles.prop('van', pick(VAN_PAINT, cx, cz), cx, cz, r ? 0 : Math.PI / 2);          // bonnet toward -x
   }
   function jeep(cx, cz, r) {
     var paint = M.jeepBody;
@@ -1893,6 +1926,7 @@ World.build = function (sceneRef, opts) {
     vpart(cx, cz, r, -0.3, -0.35, 2.06, 0.5, 0.2, 0.35, M.redGlow, { collide: false });
     vpart(cx, cz, r, -0.3, 0.35, 2.06, 0.5, 0.2, 0.35, M.blueGlow, { collide: false });
     wheels(cx, cz, r, 1.35, 0.85, 0.38);
+    if (PROPS) Vehicles.prop('police', 0x1c2b40, cx, cz, r ? Math.PI : -Math.PI / 2);               // grille toward +x
   }
   bus(16, 3, false);
   truck(-9.6, -26, true);
@@ -2305,6 +2339,8 @@ World.build = function (sceneRef, opts) {
   if (CFG.RENDER.mergeStatic !== false && typeof StaticMerge !== 'undefined') {
     StaticMerge.merge(THREE, H.sceneRef());
   }
+  /* v2.19: the parked vehicles, as models (after the merge: they are instanced, not merged) */
+  if (World._props) { try { Vehicles.propsBuild(H.sceneRef()); } catch (e) { if (typeof console !== 'undefined') console.error('[props]', e); } }
 
   World._markBuilt();
   World.builtMap = 'urban';

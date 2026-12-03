@@ -1390,3 +1390,127 @@ select.team-pick { font: 600 10px "Rajdhani", sans-serif; letter-spacing: 1px; p
   .ma-slide.ma-run, .ma-go .ma-photo, .ma-rays, .ma-dust span, .ma-end-art i { animation: none; }
   #end-overlay.ma-volt .end-table, #end-overlay.ma-jolt .end-title { animation: none !important; }
 }
+
+/* ===================================================================
+   v2.19 — THE BOT OPS STAGING AREA  (#screen-lobby.ops)
+   Rahul: "Bot mode when selected should show different staging area."
+   One class on the lobby and the room becomes a briefing: the accent
+   turns to the threat's colour (--ops, set by UI.opsStage: yellow for
+   Medium, orange for Hard, red for Extreme), a radar sweeps an empty grid
+   behind the panels, and the threat panel counts the hostiles in.
+   =================================================================== */
+.ops-fx, .ops-tag { display: none; }
+#screen-lobby.ops { --ops: #ff3b30; --ops-rgb: 255,59,48; --amber: var(--ops); --amber-hot: var(--ops); --amber-deep: var(--ops); position: relative; }
+#screen-lobby.ops .ops-fx { display: block; position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden;
+  background: radial-gradient(90% 70% at 50% 46%, rgba(var(--ops-rgb), 0.10) 0%, rgba(6,8,11,0.86) 62%, rgba(4,5,7,0.96) 100%); }
+#screen-lobby.ops .lobby-shell { position: relative; z-index: 1; }
+.ops-fx i { position: absolute; display: block; }
+.ops-grid { inset: -2px; opacity: 0.5;
+  background-image: linear-gradient(rgba(var(--ops-rgb), 0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(var(--ops-rgb), 0.07) 1px, transparent 1px);
+  background-size: 56px 56px; animation: opsGrid 14s linear infinite; }
+.ops-rings { left: 50%; top: 46%; width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax; border-radius: 50%;
+  background: repeating-radial-gradient(circle, transparent 0, transparent 118px, rgba(var(--ops-rgb), 0.10) 119px, transparent 121px); }
+.ops-sweep { left: 50%; top: 46%; width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax; border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(var(--ops-rgb), 0.30) 0deg, rgba(var(--ops-rgb), 0.07) 26deg, transparent 58deg, transparent 360deg);
+  animation: opsSweep 5.5s linear infinite; }
+.ops-scan { left: 0; right: 0; top: 0; height: 22%; background: linear-gradient(rgba(var(--ops-rgb), 0), rgba(var(--ops-rgb), 0.07) 80%, rgba(var(--ops-rgb), 0.18)); animation: opsScan 6.5s linear infinite; }
+@keyframes opsSweep { to { transform: rotate(360deg); } }
+@keyframes opsGrid { to { background-position: 56px 56px, 56px 56px; } }
+@keyframes opsScan { from { transform: translateY(-100%); } to { transform: translateY(560%); } }
+#screen-lobby.ops .panel { border-color: rgba(var(--ops-rgb), 0.30); background: linear-gradient(rgba(var(--ops-rgb), 0.045), rgba(var(--ops-rgb), 0)) , var(--panel); box-shadow: 0 0 0 1px rgba(0,0,0,0.5), 0 10px 40px rgba(0,0,0,0.5); }
+#screen-lobby.ops .lobby-top { border-color: rgba(var(--ops-rgb), 0.42); }
+#screen-lobby.ops .panel-head { color: #d7dbe2; border-bottom-color: rgba(var(--ops-rgb), 0.35); }
+#screen-lobby.ops .btn-primary { background: var(--ops); border-color: var(--ops); color: #140606; box-shadow: 0 0 0 1px rgba(0,0,0,0.4) inset, 0 6px 30px rgba(var(--ops-rgb), 0.35); }
+#screen-lobby.ops .btn-primary.is-armed { animation: opsArm 1.3s ease-in-out infinite; }
+@keyframes opsArm { 50% { box-shadow: 0 0 0 1px rgba(0,0,0,0.4) inset, 0 6px 44px rgba(var(--ops-rgb), 0.75); } }
+#screen-lobby.ops .ops-tag { display: flex; align-items: center; gap: 9px; font: 700 12px/1 var(--mono); letter-spacing: 0.24em; color: var(--ops); padding: 9px 14px;
+  border: 1px solid rgba(var(--ops-rgb), 0.55); background: rgba(var(--ops-rgb), 0.08); white-space: nowrap;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+.ops-tag i { width: 8px; height: 8px; border-radius: 50%; background: var(--ops); box-shadow: 0 0 10px var(--ops); animation: opsBlink 1.1s steps(2, end) infinite; }
+@keyframes opsBlink { 50% { opacity: 0.15; } }
+.player-list li.hdr .ops-squad { color: var(--ops, #ffab2e); letter-spacing: 0.26em; }
+/* the threat panel */
+.ops-brief { position: relative; overflow: hidden; }
+.ops-brief::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: repeating-linear-gradient(-45deg, var(--ops) 0 10px, transparent 10px 20px); opacity: 0.8; }
+.ops-brief .ph-tag { font-size: 11px; color: var(--ops); letter-spacing: 0.26em; align-self: center; }
+.ops-meter { display: flex; gap: 6px; margin: 2px 0 14px; }
+.ops-meter i { flex: 1; height: 9px; background: rgba(255,255,255,0.07); transform: skewX(-18deg); }
+.ops-meter i.on { background: var(--ops); box-shadow: 0 0 14px rgba(var(--ops-rgb), 0.7); animation: opsSeg 0.5s cubic-bezier(.2,1.4,.4,1) both; }
+.ops-meter i.on:nth-child(2) { animation-delay: 0.12s; } .ops-meter i.on:nth-child(3) { animation-delay: 0.24s; }
+#screen-lobby[data-threat="extreme"] .ops-meter i.on { animation: opsSeg 0.5s cubic-bezier(.2,1.4,.4,1) both, opsHot 0.9s ease-in-out 0.8s infinite; }
+@keyframes opsSeg { from { transform: skewX(-18deg) scaleX(0); opacity: 0; } to { transform: skewX(-18deg) scaleX(1); opacity: 1; } }
+@keyframes opsHot { 50% { box-shadow: 0 0 26px rgba(var(--ops-rgb), 1); filter: brightness(1.35); } }
+.ops-count { display: flex; align-items: flex-end; gap: 12px; }
+.ops-count b { font: 700 62px/0.86 var(--head, var(--disp)); color: var(--ops); text-shadow: 0 0 26px rgba(var(--ops-rgb), 0.55); font-variant-numeric: tabular-nums; }
+.ops-count span { font: 600 15px/1.2 var(--head, var(--disp)); letter-spacing: 0.3em; color: #e9e4d8; padding-bottom: 4px; }
+.ops-count small { display: block; font: 500 10px/1.5 var(--mono); letter-spacing: 0.08em; color: var(--ink-dim); margin-top: 3px; }
+.ops-pips { display: flex; flex-wrap: wrap; gap: 5px; margin: 12px 0 14px; }
+.ops-pips i { width: 11px; height: 15px; background: var(--ops); opacity: 0.9; clip-path: polygon(50% 0, 78% 14%, 78% 34%, 100% 46%, 100% 100%, 0 100%, 0 46%, 22% 34%, 22% 14%);
+  animation: opsPip 0.34s ease-out both; }
+@keyframes opsPip { from { transform: translateY(8px) scale(0.4); opacity: 0; } to { transform: none; opacity: 0.9; } }
+.ops-row { display: grid; grid-template-columns: 92px 1fr; gap: 10px; padding: 7px 0; border-top: 1px dashed rgba(var(--ops-rgb), 0.22); }
+.ops-row b { font: 700 10px/1.5 var(--mono); letter-spacing: 0.16em; color: var(--ops); }
+.ops-row span { font: 500 12.5px/1.45 var(--disp); letter-spacing: 0.02em; color: #c9cfd8; }
+.ops-row.warn { background: rgba(var(--ops-rgb), 0.10); margin: 0 -8px; padding: 7px 8px; border-top-style: solid; }
+.ops-row.warn span { color: #ffe1dc; }
+@media (max-width: 1100px) { #screen-lobby.ops .ops-tag { display: none; } }
+
+/* ===================================================================
+   v2.19 — THE BOT OPS DEBRIEF  (#end-overlay.ops-end)
+   Rahul: "...and also ending animation." A Bot Ops match does not end on
+   the ordinary result card. It ends on a debrief: the screen cuts to black
+   glass, the verdict is STAMPED on it, the tally counts in — hostiles
+   down, operators lost, kills by blast and by mine — the two sides' kills
+   race along one bar, and only then does it lift off the scoreboard, whose
+   own numbers start counting as it goes. About four seconds.
+   =================================================================== */
+.end-ops { position: absolute !important; inset: 0; z-index: 8 !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+  background: radial-gradient(80% 60% at 50% 45%, rgba(var(--eo-rgb, 99,217,104), 0.16), rgba(5,7,10,0.97) 70%), #05070a; pointer-events: none; text-align: center; overflow: hidden; }
+.end-ops.hidden { display: none; }
+.end-ops::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(rgba(255,255,255,0.035) 0 1px, transparent 1px 4px); pointer-events: none; }
+.end-ops::after { content: ''; position: absolute; left: 0; right: 0; top: -20%; height: 20%; background: linear-gradient(transparent, rgba(var(--eo-rgb, 99,217,104), 0.18)); }
+#end-overlay.animate-in > .end-ops { animation: eoCover 4.2s ease-in both; }
+#end-overlay.animate-in > .end-ops::after { animation: eoScan 1.6s linear 0.2s 2; }
+.eo-tag { font: 600 13px/1 var(--mono); letter-spacing: 0.34em; color: var(--ink-dim); }
+.eo-stamp { font: 700 clamp(38px, 6.6vw, 104px)/0.9 var(--head, var(--disp)); letter-spacing: 0.08em; white-space: nowrap; color: rgb(var(--eo-rgb, 99,217,104)); padding: 14px 34px 10px;
+  border: 5px solid rgb(var(--eo-rgb, 99,217,104)); text-shadow: 0 0 40px rgba(var(--eo-rgb, 99,217,104), 0.6); box-shadow: 0 0 60px rgba(var(--eo-rgb, 99,217,104), 0.25), 0 0 0 2px rgba(0,0,0,0.6) inset; transform: rotate(-4deg); }
+.eo-line { font: 600 16px/1.3 var(--head, var(--disp)); letter-spacing: 0.22em; color: #e9e4d8; }
+.eo-tally { display: flex; gap: clamp(14px, 3vw, 44px); margin-top: 6px; }
+.eo-tally div { min-width: 120px; }
+.eo-tally b { display: block; font: 700 clamp(34px, 5vw, 64px)/1 var(--head, var(--disp)); color: #fff; font-variant-numeric: tabular-nums; }
+.eo-tally span { display: block; margin-top: 6px; font: 600 11px/1.2 var(--mono); letter-spacing: 0.22em; color: var(--ink-dim); }
+.eo-tally div.hot b { color: rgb(var(--eo-rgb, 99,217,104)); }
+.eo-bar { position: relative; width: min(720px, 80vw); height: 14px; background: #7a1f1a; overflow: hidden; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+.eo-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: #63d968; box-shadow: 0 0 18px rgba(99,217,104,0.8); }
+.eo-bar-cap { display: flex; justify-content: space-between; width: min(720px, 80vw); font: 600 11px/1 var(--mono); letter-spacing: 0.2em; color: var(--ink-dim); margin-top: -8px; }
+#end-overlay.animate-in .eo-tag { animation: eoRise 0.4s ease-out 0.15s both; }
+#end-overlay.animate-in .eo-stamp { animation: eoStamp 0.55s cubic-bezier(.2,1.5,.35,1) 0.4s both, eoShake 0.3s linear 0.78s 1; }
+#end-overlay.animate-in .eo-line { animation: eoRise 0.4s ease-out 0.95s both; }
+#end-overlay.animate-in .eo-tally div { animation: eoRise 0.4s ease-out both; }
+#end-overlay.animate-in .eo-tally div:nth-child(1) { animation-delay: 1.15s; } #end-overlay.animate-in .eo-tally div:nth-child(2) { animation-delay: 1.35s; }
+#end-overlay.animate-in .eo-tally div:nth-child(3) { animation-delay: 1.55s; } #end-overlay.animate-in .eo-tally div:nth-child(4) { animation-delay: 1.75s; }
+#end-overlay.animate-in .eo-bar, #end-overlay.animate-in .eo-bar-cap { animation: eoRise 0.4s ease-out 2.0s both; }
+#end-overlay.animate-in .eo-bar i { animation: eoFill 1.0s cubic-bezier(.2,.8,.2,1) 2.25s both; }
+@keyframes eoCover { 0%, 84% { opacity: 1; transform: none; visibility: visible; } 100% { opacity: 0; transform: translateY(-5%) scale(1.04); visibility: hidden; } }
+@keyframes eoScan { from { transform: translateY(0); } to { transform: translateY(700%); } }
+@keyframes eoStamp { 0% { opacity: 0; transform: rotate(-4deg) scale(3.2); } 60% { opacity: 1; } 100% { opacity: 1; transform: rotate(-4deg) scale(1); } }
+@keyframes eoShake { 0%, 100% { margin-left: 0; } 25% { margin-left: -9px; } 50% { margin-left: 8px; } 75% { margin-left: -4px; } }
+@keyframes eoRise { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes eoFill { from { width: 0; } to { width: var(--eo-share, 50%); } }
+/* under the debrief the scoreboard waits its turn, then arrives as the cover lifts */
+#end-overlay.ops-end.animate-in > .end-title, #end-overlay.ops-end.animate-in > .end-sub, #end-overlay.ops-end.animate-in > .end-mvp, #end-overlay.ops-end.animate-in > .end-stage { animation-delay: 3.5s !important; }
+#end-overlay.ops-end.animate-in #end-body tr { animation-delay: 3.9s !important; }
+#end-overlay.ops-end.animate-in .ins { animation-delay: 4.2s !important; }
+#end-overlay.ops-end .end-title.ops-won { color: #63d968; } #end-overlay.ops-end .end-title.ops-lost { color: var(--red); } #end-overlay.ops-end .end-title.ops-draw { color: var(--amber); }
+@media (prefers-reduced-motion: reduce) {
+  .ops-sweep, .ops-grid, .ops-scan, .ops-tag i, .ops-meter i.on, .ops-pips i, #screen-lobby.ops .btn-primary.is-armed { animation: none !important; }
+  #end-overlay > .end-ops { display: none !important; }
+  #end-overlay.ops-end.animate-in > *, #end-overlay.ops-end.animate-in #end-body tr, #end-overlay.ops-end.animate-in .ins { animation-delay: 0s !important; }
+}
+/* the threat briefing sits under the strike team, in the wide middle column */
+#screen-lobby.ops .lobby-col.roster .panel.grow { flex: 0 0 auto; min-height: 0; }
+#screen-lobby.ops .lobby-col.roster .player-list { min-height: 0; }
+.lobby-col.roster .ops-brief { margin-top: 14px; }
+.lobby-col.roster .ops-brief .ops-top { display: flex; align-items: center; gap: 26px; }
+.lobby-col.roster .ops-row { grid-template-columns: 110px 1fr; }
+.lobby-col.roster .ops-row span { font-size: 13.5px; }
