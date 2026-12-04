@@ -75,7 +75,7 @@
     wpn_k98w:   { kind: 'weapon', w: 'k98w', rar: 'l', retired: 1 },
     wpn_bow:    { kind: 'weapon', w: 'bow', rar: 'l', retired: 1 },
     arrows:     { kind: 'ammo', w: 'bow', amount: 15, rar: 'c', label: 'Quiver', retired: 1 },
-    wpn_flamer: { kind: 'weapon', w: 'flamer', rar: 'l', bigOnly: 1, drop: 1, label: 'Flamethrower' },
+    wpn_flamer: { kind: 'weapon', w: 'flamer', rar: 'l', drop: 1, label: 'Flamethrower' },   /* v2.22: every map's drop, not only the big maps' */
     /* crate-only gear */
     drone:      { kind: 'gear', g: 'drone', n: 1, rar: 'l', drop: 1, label: 'Strike Drone' },
     visor:      { kind: 'gear', g: 'visor', n: 1, rar: 'l', drop: 1, label: 'Recon Visor' },

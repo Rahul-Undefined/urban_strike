@@ -255,7 +255,34 @@ const Marks = require('./server/lib/marks.js');   /* v2.19: what a mine and a fi
 const Blood = require('./server/lib/blood.js');   /* v2.16: where people died — one short list a match, carried on the death event */
 const Vehicles = require('./server/lib/vehicles.js')({ CFG, io, now, modeInfo: (r) => modeInfo(r),
   applyDamage: (...a) => applyDamage(...a),
-  mark: (room, pos, kind, size) => Marks.add(room, pos, kind, size) });   /* v2.19: a wreck burns, and a fire marks the ground */
+  mark: (room, pos, kind, size) => Marks.add(room, pos, kind, size),   /* v2.19: a wreck burns, and a fire marks the ground */
+  /* v2.20: in a Bot Ops room a blast on a vehicle is havoc's — first fire, then the explosion (late-bound: Havoc is built below) */
+  havocOn: (room) => Havoc.on(room),
+  havocBlast: (room, by, pos, kind) => Havoc.blast(room, by, pos, kind),
+  onWreck: (room, v, by) => Havoc.onWreck(room, v, by) });
+/* v2.20 BOT OPS HAVOC — vehicles (driving and parked) burn on the first blast, explode on the second, and take
+   everybody within 50 m with them. See server/lib/havoc.js. Null state, and so no effect, in every other mode. */
+const Havoc = require('./server/lib/havoc.js')({ CFG, io, now, modeInfo: (r) => modeInfo(r),
+  applyDamage: (...a) => applyDamage(...a),
+  parkedFor: (mapId) => Bots.parkedFor(mapId),
+  hullDist: (v, pos) => Vehicles.hullDist(v, pos),
+  wreck: (room, v, by, kind) => Vehicles.wreck(room, v, by, undefined, kind),
+  mark: (room, pos, kind, size) => Marks.add(room, pos, kind, size),
+  /* v2.21: buildings come down (Urban Small). When one does: the operators' map changes, and what lay inside it is gone */
+  structsFor: (mapId) => Bots.structsFor(mapId),
+  onFall: (room, id, SR) => {
+    try { BotAI.onCollapse(room, id, SR); } catch (e) { console.error('[havoc] bots:', e && e.message); }
+    const inside = (x, z) => SR.at(x, z) === id;
+    /* a mine that lay in it goes off under it: drawn (the same "mineBoom" every client knows), and it hurts nobody — the fall already has */
+    if (room.mines) for (let i = room.mines.length - 1; i >= 0; i--) {
+      const m = room.mines[i];
+      if (inside(m.x, m.z)) { room.mines.splice(i, 1); io.to(room.code).emit('mineBoom', { id: m.id, x: m.x, y: m.y, z: m.z }); }
+    }
+    if (room.pickups) for (let i = room.pickups.length - 1; i >= 0; i--) {
+      const pk = room.pickups[i];
+      if (pk && pk.pos && inside(pk.pos[0], pk.pos[2])) { room.pickups.splice(i, 1); io.to(room.code).emit('pickup', { id: pk.id, by: null, expired: true, gone: true }); }
+    }
+  } });
 const Combat = require('./server/lib/combat.js')({ io, now, modeInfo, pushLobby,
   vehShield: (room, victim) => Vehicles.shields(room, victim),   /* v2.13: a tank's crew is behind armour */
   endMatch: (...a) => endMatch(...a),
@@ -486,6 +513,8 @@ function pickSpawn(room, forP) {
   let candidates = all.filter(c => !teams || c.s[3] === forP.team || c.s[3] === 'n');
   if (!candidates.length) candidates = all;
   if (room.zone) candidates = Zone.spawnFilter(room, candidates);   /* v1.0u: inside the circle */
+  /* v2.21 (Bot Ops, Urban Small): nobody is put down under a building that has fallen. Demoted, like every filter here: never to nothing. */
+  if (room.havoc) { const clear = candidates.filter(c => !Havoc.buried(room, c.s[0], c.s[1])); if (clear.length) candidates = clear; }
   const alive = [...room.players.values()].filter(p => p.alive && p.id !== forP.id);
   const enemies = alive.filter(p => !teams || p.team !== forP.team);
   const friends = alive.filter(p => teams && p.team === forP.team);
@@ -636,6 +665,7 @@ function startMatch(room) {
     p.ready = false; p.mines = CFG.mineStartFor(room.settings.map || 'urban', room.settings.mode); p.lastMolo = {};   /* v2.8: per map; v2.17: and per mode */
     p.mineIssued = 0; p.mineKills = 0;   /* v15.0: fix 8 ration budget, fix 9 KPI — both per match */
     p.blastKills = 0; p.blastCredit = 0; p.burnCredit = 0;   /* v2.19: the blast KPI, and no explosions owed from the last match */
+    p.rocketCredit = 0; p.ordAt = null; p.ordSeen = null;      /* v2.20 */
     /* v9.4: drones are per-MATCH, not per-life. Refilling them on respawn
        would mean an unlimited supply for anybody willing to die. */
     /* v9.5: NOBODY SPAWNS WITH A DRONE. It is crate loot now, so the starting
@@ -681,6 +711,7 @@ function startMatch(room) {
   const zoneSched = Zone.start(room);   /* v1.0j: null unless the mode is Urban Zone */
   const heliSnap = Heli.start(room);    /* v1.0l: null unless the map is Urban */
   const vehSnap = Vehicles.start(room); /* v2.13: null unless the map has vehicles */
+  const havocSnap = Havoc.start(room);  /* v2.20: null unless the mode is Bot Ops */
   Blood.start(room);                    /* v2.16: a new match has a clean floor */
   Marks.start(room);                    /* v2.19: and unbroken ground */
   io.to(room.code).emit('matchStart', {
@@ -691,7 +722,8 @@ function startMatch(room) {
     pickups: pickupList(room),
     zone: zoneSched,
     heli: heliSnap,
-    vehicles: vehSnap
+    vehicles: vehSnap,
+    havoc: havocSnap                    /* v2.20: Bot Ops — which vehicles are burning or gone (none yet), and the kill radius */
   });
   for (const p of room.players.values()) spawnPlayer(room, p);
   BotAI.onMatchStart(room);   /* v2.12: Bot Ops fields its operators (no-op in every other mode) */
@@ -753,6 +785,7 @@ function startSnapshots(room) {
     Drones.tick(room, 1 / CFG.NET.snapRate); // v9.4
     BotAI.tick(room, 1 / CFG.NET.snapRate);  // v2.12 Bot Ops
     Vehicles.tick(room);                     // v2.13 seats of the dead, respawns
+    Havoc.tick(room);                        // v2.20 Bot Ops: chain explosions waiting their moment
     respawnPickups(room);
     Mines.tick(room);
     Hazards.tick(room);                      // v1.0b fire zones + C4 fuses
@@ -1091,6 +1124,7 @@ io.on('connection', (socket) => {
         zone: room.zone ? room.zone.sched : null,   /* v1.0j */
         heli: Heli.snapshot(room),                  /* v1.0l */
         vehicles: Vehicles.snapshot(room, true),    /* v2.13 */
+        havoc: Havoc.snapshot(room),                /* v2.20: what is burning and what is already a wreck */
         blood: Blood.list(room),                    /* v2.16: every pool so far, for somebody who joins late */
         marks: Marks.list(room)                     /* v2.19: every crack and burn so far, the same way */
       });
@@ -1466,6 +1500,8 @@ io.on('connection', (socket) => {
        never threw and take the city's vehicles apart from a rooftop. Rockets
        are not counted here: a rocket that hits a hull already says so itself. */
     if (d.w !== 'rocket' && (p.blastCredit | 0) > 0) { p.blastCredit--; Vehicles.blastAt(room, p, pos, 'frag'); }
+    /* v2.20: in Bot Ops a rocket's blast counts on vehicles too (it sets one alight, or finishes one) — paid for by the shot */
+    else if (d.w === 'rocket' && Havoc.on(room) && (p.rocketCredit | 0) > 0) { p.rocketCredit--; Havoc.blast(room, p, pos, 'rocket'); }
     ack(Mines.blast(room, p, pos, radius));
   });
   /* ===== v1.0q - LANDING THE HELICOPTER (a rider presses Q) ===== */
@@ -1639,6 +1675,7 @@ io.on('connection', (socket) => {
     room.state = 'lobby';
     BotAI.removeBots(room);   /* v2.12: the staging area is for people */
     Vehicles.reset(room);     /* v2.13 */
+    Havoc.reset(room);        /* v2.20 */
     Blood.start(room);        /* v2.16 */
     Marks.start(room);        /* v2.19 */
     cancelCountdown(room);
@@ -1765,6 +1802,10 @@ io.on('connection', (socket) => {
 
   socket.on('proj', (d) => {
     const room = getRoom(socket); if (!room || room.state !== 'playing') return;
+    /* v2.20: a rocket in the air outlives the hand that fired it (see 'hit') */
+    const rp = room.players.get(socket.id);
+    if (rp && rp.alive) (rp.ordAt || (rp.ordAt = {})).rocket = now();
+    if (rp && rp.alive) rp.rocketCredit = Math.min(4, (rp.rocketCredit | 0) + 1);   /* v2.20: one rocket fired is one blast a Bot Ops vehicle can take from it */
     socket.to(room.code).emit('proj', { id: socket.id, type: d && d.type, o: d && d.o, v: d && d.v });
   });
 
@@ -1784,6 +1825,8 @@ io.on('connection', (socket) => {
     }
     /* v2.18: one relayed frag is one hull-damaging blast, no more (see 'blast') */
     if (d && d.type === 'frag') { const bp = room.players.get(socket.id); if (bp) bp.blastCredit = Math.min(8, (bp.blastCredit | 0) + 1); }
+    /* v2.20: and it is live from this moment whatever happens to its thrower (see 'hit') */
+    if (d && d.type === 'frag') { const op = room.players.get(socket.id); if (op && op.alive) (op.ordAt || (op.ordAt = {})).frag = now(); }
     /* v2.19: and one relayed molotov is one fire (see 'burn') */
     if (d && d.type === 'molotov') { const mp = room.players.get(socket.id); if (mp) mp.burnCredit = Math.min(6, (mp.burnCredit | 0) + 1); }
     socket.to(room.code).emit('throw', { id: socket.id, type: d && d.type, o: d && d.o, v: d && d.v });
@@ -1811,8 +1854,28 @@ io.on('connection', (socket) => {
   // Damage claim from the shooting client — validated here.
   socket.on('hit', (d) => {
     const room = getRoom(socket); if (!room || room.state !== 'playing') return;
-    const shooter = room.players.get(socket.id); if (!shooter || !shooter.alive) return;
-    shooter.protUntil = 0;
+    const shooter = room.players.get(socket.id); if (!shooter) return;
+    /* ===== v2.20 - A BOMB THROWN IS A BOMB THROWN =====
+       Rahul: "maine bomb pheka aur bomb drop hone se pehle mujhe kill kar
+       diya toh bomb jab gir raha h woh opponent ko damage nahi kar raha ...
+       bomb phek diya mtlb mai dead ho jau phir bhi kill hona chahiye."
+       The cause was the first line of this handler: a dead player's claims
+       were dropped, all of them — and a frag's damage is claimed by its
+       thrower's client when it lands, which is after the throw. So a frag in
+       the air died with its thrower.
+       A dead hand still cannot FIRE. What it may do is finish what it started:
+       a frag or a rocket that the server relayed while this player was alive
+       (ordAt, stamped in 'throw' / 'proj') may land its damage for as long as
+       that weapon can stay in the air, once per victim. The kill is theirs. */
+    let fromBeyond = null;
+    if (!shooter.alive) {
+      const kind = d && d.w === 'frag' ? 'frag' : (d && (d.w === 'rocket' || d.w === 'seeker')) ? 'rocket' : null;
+      const at = kind && shooter.ordAt ? shooter.ordAt[kind] : 0;
+      if (!at || now() - at > (kind === 'frag' ? (CFG.THROWS.frag.fuse + 1.6) * 1000 : 9000)) return;
+      const seen = shooter.ordSeen || (shooter.ordSeen = {});
+      if (seen[kind + ':' + d.victim] === at) return;        // this one has already hit them
+      fromBeyond = () => { seen[kind + ':' + d.victim] = at; };
+    } else shooter.protUntil = 0;
     if (!d || !CFG.WEAPONS[d.w] && d.w !== 'frag' && d.w !== 'molotov') return;
     /* ===== v2.8 - ASSAULT: RIFLES ONLY, AND THE SERVER SAYS SO =====
        The client never deals an Assault room anything but CFG.ASSAULT_KIT and
@@ -1832,7 +1895,7 @@ io.on('connection', (socket) => {
 
     const explosive = d.w === 'frag' || d.w === 'rocket' || d.w === 'molotov';
     if (!explosive && d.victim === socket.id) return;
-    if (!explosive && !fireRateOk(shooter, d.w)) return;
+    if (!explosive && !fireRateOk(shooter, d.w, d.victim)) return;   /* v2.22: the victim matters for a flame — one stream burns several people */
     if (!positionPlausible(victim, d.vp)) return;
     /* v1.1.2 (Rahul): the v1.0z line-of-sight check is REVERTED. In play it
        refused legitimate rounds — the shooter's client and the server's
@@ -1850,18 +1913,24 @@ io.on('connection', (socket) => {
     } else if (d.w === 'molotov') {
       return;   /* v2.19: a molotov's fire is the server's now ('burn' -> Hazards.burn); a client's claim for it is not a hit */
     } else if (d.w === 'flamer') {
-      /* v1.0b: a flamethrower hit BURNS. Reach is the weapon's own range plus
-         the hit tolerance; inside it the victim is a guaranteed kill and a fire
-         zone opens where they stood (server/lib/hazards.js). Team-mates cannot
-         be hit at all, so no zone opens for them. */
+      /* ===== v2.22 - THE FLAMETHROWER: TEN SHOTS, NOT ONE =====
+         v1.0b: a hit was a guaranteed kill and opened a 20 m ring that killed for ten seconds. Rahul's new rule
+         (weapons.config.js): a shot takes a tenth of full health from everybody in the stream, to 30 m.
+         So a claim here is one shot on one victim: inside the gun's reach (plus the hit tolerance) it lands its
+         fixed amount — fire goes round armour and shields (combat.js) — and everyone is told they are burning,
+         so they are DRAWN burning. No kill by touch; no ring. Team-mates cannot be hit. */
+      const FW = CFG.WEAPONS.flamer;
       const fdx = shooter.pos[0] - victim.pos[0], fdy = shooter.pos[1] - victim.pos[1], fdz = shooter.pos[2] - victim.pos[2];
       const fdist = Math.sqrt(fdx * fdx + fdy * fdy + fdz * fdz);
-      if (fdist > CFG.WEAPONS.flamer.range + CFG.NET.hitTolerance) return;
+      if (fdist > FW.range + CFG.NET.hitTolerance) return;
       const teamsF = modeInfo(room).teams;
       if (teamsF && shooter.team && victim.team === shooter.team) return;
-      const at = victim.pos.slice();
-      applyDamage(room, victim, 999, socket.id, 'flamer', false, true);
-      Hazards.ignite(room, at, shooter);
+      const hp0 = victim.hp;
+      applyDamage(room, victim, FW.dmg, socket.id, 'flamer', false, false);
+      if (victim.hp < hp0 || !victim.alive) {
+        const tA = now();
+        if (tA - (victim.aflameAt || 0) > 500) { victim.aflameAt = tA; io.to(room.code).emit('aflame', { id: victim.id, ms: 1500 }); }
+      }
       return;
     } else {
       const dx = shooter.pos[0] - victim.pos[0], dy = shooter.pos[1] - victim.pos[1], dz = shooter.pos[2] - victim.pos[2];
@@ -1869,6 +1938,7 @@ io.on('connection', (socket) => {
       dmg = weaponServerDamage(d.w, d.part, d.pellets, dist, shooter.crouch === 2);   /* v2.9: a prone shooter fires at half power */
     }
     if (dmg <= 0) return;
+    if (fromBeyond) fromBeyond();
     applyDamage(room, victim, dmg, socket.id, d.w, d.part === 'head', pointBlank);
   });
 

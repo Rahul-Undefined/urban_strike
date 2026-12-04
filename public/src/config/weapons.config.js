@@ -254,9 +254,31 @@
        the kill feed and bots use; a human hit is resolved in server.js 'hit':
        the victim burns (guaranteed kill) and server/lib/fire.js opens a zone.
        Big maps only, interior points only — LOOT_ITEMS.wpn_flamer. */
-    flamer:  { key: 9, ex: 1, label: 'Flamethrower', type: 'auto', flame: 1, dmg: 40, rpm: 420,
-               mag: 60, reserve: 120, reload: 3.2, spread: 2.2, ads: 1.6, range: 22, head: 1, legs: 1,
-               speed: 0.90, recoil: 0.10, drift: 0.05, adsFov: 62, trc: 0xff7a1a },
+    /* ===== v2.22 - THE FLAMETHROWER, AGAIN (Rahul, 3 December, night) =====
+       "Ek flamethrower gun add karo uska animation sahi karo jo basically flame
+       throw kare 100 bullets ... all modes mei yeh available rehna chahiye, gun
+       shot karne se 30m tak saare enemy ka health down ... Bot mode mei yeh auto
+       rahega in gun scroll from the very second, but normal mode mei drop mei
+       rahega." Asked how hard it should hit: "100 fuel / 10 shots" — TEN SHOTS
+       TO KILL.
+       So the v1.0b gun above (one touch = dead, and a 20 m ring of death for ten
+       seconds) is retired, and this is what it is now:
+         fuel    100, in the tank. No reserve, no reload: when it is empty it is
+                 empty until another one is found (Bot Ops: a full tank each life).
+         a shot  one of the hundred. `dmg` is a tenth of full health and that is
+                 what lands — no armour, no shield, no distance, no head or leg
+                 (combat.js treats it as fire). Ten shots kill.
+         600 rpm ten shots a second: a second of flame on somebody kills them;
+                 the tank is ten seconds of fire, ten kills if none is wasted.
+         30 m    the reach. `cone` is the half-angle in degrees: EVERYBODY hostile
+                 inside it, within reach and not behind a wall, takes the shot.
+       Where it is found: every map's supply drop (loot.config), every mode —
+       Assault included, the one firearm there that is not a rifle, because the
+       instruction was "all modes". In Bot Ops it is in the hand's cycle from
+       the first spawn (weapons/system.js baseWeapons). */
+    flamer:  { key: 9, ex: 1, label: 'Flamethrower', type: 'auto', flame: 1, dmg: 10, rpm: 600,
+               mag: 100, reserve: 0, reload: 0, spread: 0, ads: 0, range: 30, cone: 7, head: 1, legs: 1,
+               speed: 0.90, recoil: 0.0025, drift: 0.02, adsFov: 62, trc: 0xff7a1a },
     /* ===== v1.0b - C4 STICKY CHARGE (Rahul: "a bomb from the drop; stick it
        on a building, in 5 seconds it blasts and every player inside dies") ===
        Gear slot like the EMP: select, aim at a wall within reach, click. What

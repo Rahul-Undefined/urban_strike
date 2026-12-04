@@ -1,3 +1,467 @@
+# v2.24.0 (build 59) — BOT OPS: WHO YOU ARE UP AGAINST (2026-12-04)
+
+v2.23's report offered one thing it had not built: "enemy operators as dark
+silhouettes behind your strike team in Bot Ops." Rahul: "Build it."
+
+## What it is
+- In a Bot Ops staging area (Medium, Hard, Extreme) the hostile operators
+  stand in the dark behind your strike team.
+- They are silhouettes: the match's own operator, helmet and plates on,
+  flat black, against a wall of light in the threat's colour — amber for
+  Medium, orange for Hard, red for Extreme — with mist at their feet. One
+  thing on each is lit: the visor.
+- ONE SHAPE FOR EVERY OPERATOR. How many stand there is the number the
+  room will actually fight — the same sum the threat briefing prints as
+  HOSTILES: 6 to 8 in Killhouse, 8 to 12 on Urban Small and Kasbah, 20 to
+  25 on Urban, by the size of your squad. The corner of the stage says the
+  number too.
+- They step forward out of the dark a tenth of a second apart, after your
+  squad has walked on. Somebody joins and the room will field more: more
+  step out. Somebody leaves: the last ones step back into it.
+- They stand on rising ground in three ranks, each rank in the gaps of the
+  one in front, and they fill from the WINGS in — the middle of the front
+  rank is behind your own squad, where nobody would see them.
+- Change the room to any other mode and they go; change it back and they
+  come again. No other mode has them.
+
+## Things to know before you play it
+- They are all the same shape. A silhouette cannot tell you who carries
+  what; the briefing under the stage still does that.
+- With a full squad of six, your own team hides most of them: you see the
+  wings and a row of helmets between your squad's heads. On Urban, 25 of
+  them read as a crowd, not as 25 figures.
+- It is up to 25 more figures in the staging area's 3D scene (it was at
+  most 6 in Bot Ops). On the lowest two graphics tiers twelve are drawn;
+  the corner still says how many there are.
+- They are scenery: no names, no plates, nothing to click.
+
+## Not touched
+- The squad's own line-up, the briefing, the countdown, the match. The
+  silhouettes use a black material of their own — the materials every
+  avatar in the match shares are not changed (checked in a real match after
+  a Bot Ops staging area: 14 operators, none black).
+
+## Found on the way: a check that had been failing one run in three
+- v2.22 let supply drops in Assault carry the Flamethrower ("all modes").
+  The Assault gate (tools/verify-v28.js) still asked that every crate gun
+  be a rifle, so it failed whenever one of the two crates it samples held a
+  Flamethrower. v2.22.0 and v2.23.0 were each swept on a run where none
+  did, and were reported clean. The game was doing what was asked; the check
+  was stale, and nothing caught that until this release's sweep drew a
+  Flamethrower. It now asks the rule as it stands (a rifle, or the
+  Flamethrower), and was run six times in a row.
+
+## Files
+- public/src/ui/lineup.js    where they stand (pure), the figures, the light
+- public/css/style.css       the count in the corner
+- public/index.html          its element; the manual line
+- tools/verify-v224.js       17 checks
+
+# v2.23.0 (build 58) — THE STAGING AREA IS A LINE-UP (2026-12-04)
+
+Rahul, 4 December: "staging area ko thora modern kar sakte hai like abhi
+sirf names aata h aisa hota ki pura player ka avatar ek ek karke join
+karta, aisa ss mei diye hai aisa kuch bana sakte hai kya. Avatar ke neeche
+player name rehta ss se reference lekar kuch redesign, team mode mei
+opponent team ka abhi waise add hoga ache se animation ke saath banao, aur
+dress wagera ussi hisab se karo, phir start karne pe normal jaise animation
+hota hai waise hoga. Ache se dimag lagake banao bhai."
+
+## What it is
+- The roster in the middle of the staging area was a list of names. It is
+  a stage now: everybody in the room stands on it, full height, as the
+  operator they will be in the match.
+- "dress wagera ussi hisab se": it is the match's own avatar, built from
+  the same callsign and the same colour — so the face (skin, hair, beard)
+  is the one that callsign has in the match, and the dress is their side's
+  dress colour, or the room's, or their own in a free-for-all. The host
+  picks another dress colour: they are re-dressed where they stand.
+- "Avatar ke neeche player name": each has a plate at their feet — the
+  name, HOST, YOU, BOT, READY — edged in their colour. Yours has a marker.
+- The screenshots you sent are another game's characters and art; none of
+  that is copied. The idea — a squad standing in a row, names beneath — is
+  drawn with Urban Strike's own operators.
+
+## The animation
+- "ek ek karke join karta": walk into a room that already has people in
+  it and they walk on one after another, a third of a second apart, each
+  jogging in from the wings and turning to face you. After that, whoever
+  joins walks on as they arrive.
+- Each plate travels with its operator.
+- READY is something you see: the weapon comes up and the ring at their
+  feet turns green and beats once.
+- Whoever leaves walks off. Whoever the host moves to the other side walks
+  across to it (and changes dress on the way).
+- When the line gets longer everybody shuffles up to make room and the
+  camera pulls back; when people leave it comes forward again. On a
+  1366 x 768 screen you stand about 330 px tall alone, about 200 in a full
+  room of fifteen.
+- They breathe, shift their weight, and look at you (two sides look mostly
+  at each other).
+
+## Team modes ("opponent team")
+- Two sides: the first on the left, the second on the right, turned to
+  face each other across open floor with VS between them in the two sides'
+  colours. Each side walks on from its own wing and fills outwards from
+  the middle, so somebody joining never moves anybody who is standing.
+- Each side's header — its name, its count, and for the host the rename
+  box and the dress-colour picker — hangs over that side.
+- A side with nobody on it keeps its place: a ring on the floor and its
+  header (the host needs somewhere to move people to).
+- Squads (up to ten): each squad stands together, apart from the next,
+  under its own small tag.
+- Bot Ops: your strike team on the stage; the threat briefing below it is
+  as it was.
+
+## A full room
+- Up to eight stand in one rank (four a side with two sides). Past that a
+  second rank stands on a step behind, their names over their heads. The
+  fullest room the game allows — fifteen — is two ranks.
+
+## The page round it
+- The stage takes the width: the room's settings stay down the left, the
+  stage takes the rest, and the two intel panels move from the right-hand
+  column to a row under the stage.
+- READY and START now stay at the foot of the window however far the page
+  is scrolled. (On a 768-pixel-high screen they used to be below the fold.)
+- The host's MOVE and KICK buttons are on the plates and appear when a
+  plate is pointed at; a line under the stage says so, to the host only.
+
+## "phir start karne pe normal jaise animation hota hai waise hoga"
+- Nothing about starting changed. The moment the launch starts counting,
+  the stage is taken down and its WebGL context given back; the countdown
+  and the deployment are the ones the game always had. After the match, in
+  the staging area again, the line-up is called on again.
+
+## What it costs, and what happens when it cannot run
+- It is a second WebGL context, alive only while the staging area is on
+  screen: 30 frames a second at most, no shadows, a low-power context.
+  Nothing during a match.
+- If the browser will not give it a context, or anything in it throws, it
+  switches itself off for the session and the staging area is the list it
+  was in v2.22 — same rows, same buttons. Windows under 900 px wide always
+  get the list.
+- The list is still the list underneath: every row is the same element
+  with the same handlers; the stage only moves them to where their operator
+  stands, and reads who stands with whom back from the list itself.
+
+## Things to know before you play it
+- The operators are the game's own low-poly soldiers. They will not look
+  like the characters in your screenshots.
+- Everybody is bare-headed with a light vest on the stage (nobody has found
+  a helmet yet) and carries one of the starting weapons, picked by their
+  callsign. It is not a preview of a loadout.
+- In a full two-sided room the names are small (about 90 px a plate at
+  1366 wide); long callsigns are cut with "...".
+
+## Found on the way
+- A stage that had been taken down for a match could not be put up again:
+  a canvas whose WebGL context has been given back cannot be given another.
+  Every stage is now built on a new canvas. (showcase.js has the same
+  flaw, but it has never run — its old `Viewmodels` bug is still parked.)
+
+## Files
+- public/src/ui/lineup.js    new: the layout, the stage, the walking
+- public/css/style.css       the stage, the plates, VS, the page round it
+- public/index.html          the stage round the list; a manual line
+- public/src/ui/ui.js        rows say whose they are; sync after each update
+- public/src/core/game.js    the stage comes down when a match starts
+- tools/verify-v223.js       30 checks
+
+# v2.22.0 (build 57) — EVERY GUN LOOKED AT AGAIN; THE FLAMETHROWER (2026-12-04)
+
+Rahul, 3 December (night): "Gunshot animations across all guns thora better
+karo, best to original animation karo gunshot gun travel yeh sab ko better
+karo ekdum original type across all modes and across all maps." And: "Ek
+flamethrower gun add karo uska animation sahi karo jo basically flame throw
+kare 100 bullets aur ekdum solid gun animation hona chahiye uska all modes
+mei yeh available rehna chahiye, gun shot karne se 30m tak saare enemy ka
+health down ... Bot mode mei yeh auto rahega in gun scroll from the very
+second, but normal mode mei drop mei rahega, yeh gun use karne ka ekdum fun
+hona chahiye, ekdum solid animation and motion graphics hona chahiye iss gun
+ka." Asked how hard it should hit: "100 fuel / 10 shots" — ten shots to
+kill.
+
+## Every gun (all modes, all maps)
+- "gun travel": a shot used to be a line drawn from muzzle to target all at
+  once, fading. It is now a ROUND: a short bright streak with a glow round
+  it that crosses the distance at that gun's speed — 250 m/s for the pistol,
+  270 for the pistol-calibre automatics, 330 for the rifles and the M249,
+  230 for shot, 560 for the bolt-actions. Across a 66 m street a rifle round
+  is in the air for a fifth of a second; you see it go. These are a third
+  of real muzzle speeds, on purpose: at real speed a round crosses the map
+  inside one frame and there is nothing to see.
+- A bolt-action's round leaves a pale line in the air behind it that
+  drifts up and fades.
+- A round is drawn wider the further it is from your eye, so it is still a
+  bright line at 60 m and not a sub-pixel speck.
+- Where you see it best: on fire that CROSSES your view — the other
+  players', the operators'. From behind your own gun a round flying away
+  from your eye is a short bright streak beside the crosshair; that is what
+  it looks like from there.
+- What it hits, it hits WHEN IT GETS THERE: the dust off the wall, the
+  chips, the sparks, the bullet hole — and the blood — wait for the round.
+  Dust now comes off the surface the way the surface faces.
+- The flash is the gun's. Six classes, worked out from each gun's own
+  numbers (21 firearms): pistol, SMG, rifle, LMG, shotgun, sniper. Bigger
+  gun, bigger flash and more of it: a rifle adds powder smoke; an LMG, a
+  shotgun and a sniper add a bloom of light, more smoke and burning powder
+  thrown forward; the light it throws on the walls and the kick of the
+  camera scale the same way.
+- Somebody else's gun is drawn the same way: their flash, their round,
+  their dust.
+- NOT changed: damage is still decided the instant you fire, exactly as
+  before (the round you see is a picture of a hit that has already been
+  counted — at 30 m it is under a tenth of a second behind). Recoil,
+  spread, sounds, brass and every gun's numbers are as they were.
+
+## The Flamethrower
+- The v1.0b flamethrower (big maps only, found indoors, one touch = dead,
+  and a 20 m ring that killed for ten seconds) is RETIRED. This replaces it.
+- "100 bullets": 100 fuel in the tank. No reserve, no reload. Empty is
+  empty until you find another.
+- "100 fuel / 10 shots": a shot is 10 health — a tenth of a full bar — and
+  ten shots kill. It fires ten shots a second, so a second of flame on
+  somebody kills them and a tank is ten seconds of fire: ten kills if none
+  of it is wasted.
+- "30m tak saare enemy": it is a STREAM, not a bullet. Everybody hostile
+  inside a 7-degree cone, within 30 m, this side of the first wall and not
+  behind something, takes each shot — three operators in a doorway all burn
+  at once. Team-mates do not.
+- Fire goes round armour: a vest and a shield stop none of it. No headshot,
+  no leg penalty, no fall-off with distance.
+- "Bot mode mei yeh auto rahega in gun scroll from the very second": in Bot
+  Ops (Medium, Hard, Extreme) it is in your hand's cycle from the first
+  spawn, with a full tank every life.
+- "normal mode mei drop mei rahega": everywhere else it comes out of supply
+  drops — now on EVERY map (it was big maps only) and in every mode,
+  Assault included ("all modes"): it is the one firearm in Assault that is
+  not a rifle.
+- A hunter drone caught in the stream burns down in about a second (11
+  shots).
+- The server holds the rule: the claim is refused beyond 30 m (plus the
+  usual tolerance), on a team-mate, and faster than the gun fires — the
+  cadence is kept per victim, so one shot burns everybody in the stream but
+  nobody burns faster than ten times a second.
+
+## What it looks like ("ekdum solid animation and motion graphics")
+- The gun: a wand with a perforated heat shield, a nozzle and igniter, twin
+  fuel bottles with a regulator and a hose, a gauge on the body that drains
+  with the tank, and a pilot flame at the nozzle that flares when you fire.
+  The hand shudders like a hose under pressure; no brass comes out.
+- The jet: about a hundred licks of fire strung from the nozzle to 30 m —
+  white-hot at the nozzle, yellow, orange, deep red, then smoke — spreading
+  as they go and lifting at the far end, with a hot core down the first
+  stretch and a glare at the nozzle. It follows your hand between shots and
+  lights the street. It is one pooled set of sprites, made once.
+- At a wall it stops at the wall: the fire spreads over it and climbs, and
+  it leaves patches burning there for a few seconds.
+- Somebody caught in it is ON FIRE — the flames go where they go — for a
+  second and a half after the last shot that reached them. Everybody sees
+  that, and sees your jet.
+- Being burnt: the other man's jet thins out near your eye and your own
+  flames stay below it — you are burning, not blind; you can see who is
+  doing it.
+- The HUD reads "88 / FUEL".
+
+## Things to know before you play it
+- The flamethrower no longer kills on touch and no longer leaves a zone of
+  death. If you used it as a room-clearing bomb, that is what changed.
+- In Assault a drop can now hand somebody a flamethrower. That follows from
+  "all modes"; it is one line in config/index.js (gunAllowed) to take out.
+- A burning operator still shoots back for the second it takes.
+- It will not set vehicles or buildings alight in Bot Ops: only blasts do.
+
+## Files
+- public/src/effects/effects.js   rounds, arrivals, flashes by class, the jet,
+                                  a body on fire
+- public/src/weapons/system.js    the stream (who is in it), Bot Ops kit,
+                                  the gun's own animation
+- public/src/weapons/viewmodels.js  the flamethrower in the hand
+- public/src/networking/net.js    other people's guns and jets; 'aflame'
+- public/src/config/*             the gun's numbers; drops on every map
+- server.js, server/lib/combat.js the rule
+- tools/verify-v222.js            43 checks (5 live)
+
+# v2.21.0 (build 56) — BUILDINGS COME DOWN (2026-12-03)
+
+Rahul's point 3 of 3 December (evening): "Buildings and all bhi 3-5 blast
+lene ke baad gir jana chahiye pura animation ke saath pura blast aur debrey
+pura map mei aa jana chahuye aur place khali phir uske upar uth kar bot ko
+maar sakte h, this is only applicable on bot mode ... saare towers and all
+gir sakte h pura tahas nahas ho sakta h waisa kar do, aur uske aas pass koi
+player raha toh dead." And, asked: "keep the building blasts and fall in
+urban small only, rest all remains in urban big like the vehicle blast."
+
+## What comes down
+- Bot Ops (Medium, Hard, Extreme) on URBAN SMALL. Nowhere else: Urban keeps
+  the vehicle rule of v2.20 and its buildings stand; every other mode is
+  exactly as it was.
+- 83 structures: every building, tower, canopy, container stack and long
+  wall on the map — anything that stands 2.6 m or more with 12 m2 or more
+  of footprint. The boundary wall and the ground do not.
+- The map was never built out of "buildings" — it is 3,300 boxes. A new
+  file, structures.js, works out which boxes are which building from the
+  finished map, the same way on the server and in every browser, so
+  "structure 17" is the same warehouse for everybody.
+
+## The rule
+- "3-5 blast": 3 for a small one (under 60 m2 — 47 of them), 4 for a
+  middling one (21), 5 for a big one (15). A blast is a frag, a rocket, a
+  mine or C4 within 4 m of it — yours or an Extreme operator's — and a
+  vehicle exploding beside it is one too.
+- Each blast that counts says so: "BUILDING HIT · 2 / 4", dust and
+  masonry off the wall.
+- At its number it FALLS. Everyone inside it — any floor, the roof — or
+  within 10 m of its walls is dead: you, your squad, the operators,
+  spawn-protected or not. Operators killed are your kills (BLAST kills).
+  The death screen says "A building came down 4 m from you."
+- Vehicles parked inside it are buried with it (they do not explode). The
+  mines and loot that lay in it are gone.
+- "place khali phir uske upar uth kar": what is left is a heap over its
+  footprint, in steps of 0.4 m — the height you walk up without jumping —
+  a metre deep, up to 2.4 m high in the middle. You walk onto it and shoot
+  from it. It is off the minimap.
+- The operators are told the ground changed: they see across where it
+  stood, route round the heap, and are never spawned under it. They do not
+  climb it. Nobody — you or they — is spawned under a fallen building.
+- A late joiner gets every fallen building at once. The next match starts
+  with the map whole (it is rebuilt: about a second longer to load).
+
+## What you see ("animation solid hona chahiye")
+- 0.0 s  charges go off round its base, one after another.
+- 0.2 s  it DROPS: its own walls, floors and roof — its real pieces, in
+         their own materials — fall together into the ground, leaning.
+- 0.3 s  dust rolled out along the street in waves, and a column as high
+         as the building stood.
+- 0.2 s  "debrey pura map mei": pieces thrown clear on real arcs, up to
+         55 m — across the street, onto the roofs around. They land and
+         they STAY for the rest of the match.
+- 1.0 s  the floors meet the ground: one more blast in the middle of it.
+- 0.5 s  the heap rises out of the dust: broken slabs, bent steel.
+- 2.6 s  it settles. Fires on the rubble; smoke for the rest of the match.
+
+## Things to know before you play it
+- A blast within 5 m of a vehicle also sets the vehicle alight, and the
+  next one blows it up — 50 m, everybody. 81 of the 83 structures have a
+  side where a blast touches no vehicle. Choose your side, or use the
+  vehicle.
+- Extreme operators' frags and mines count against buildings too. One can
+  come down on you without your doing anything.
+- The 10 m and the 3/4/5 are my numbers, not yours:
+  CFG.BOTOPS.havoc.structKill and public/src/environment/structures.js.
+- The pieces thrown clear are scenery: you walk through them. The heap is
+  not: you stand on it.
+- As it starts to fall, a building's small details (window frames, signs)
+  go at once; what you watch fall is its walls, floors and roof.
+
+## Gates
+- NEW tools/verify-v221.js (78 checks): what structures.js finds, and that
+  a client's build finds the same; the rule on the real server modules;
+  the operators' graph forked for one room, and seventy seconds of the
+  real bot AI across a building coming down; the real world.js with one
+  building taken out — its vertices, its colliders, a body walking up the
+  heap; and two live sections.
+- verify-bandwidth: budget 571 -> 584 KB (583 measured), itemised.
+- verify-scope: one new global, Structures. verify-v220: its live check
+  counts vehicle messages only.
+
+# v2.20.0 (build 55) — A BOMB THROWN IS A BOMB THROWN; BOT OPS VEHICLES BURN AND BLOW UP (2026-12-03)
+
+Rahul's points 1 and 2 of 3 December (evening). Point 3 — buildings that
+come down, Urban Small, Bot Ops — is the next release, v2.21.0.
+
+## 1. A bomb you threw still kills after you are dead — every mode, every map
+"maine bomb pheka aur bomb drop hone se pehle mujhe kill kar diya toh bomb
+jab gir raha h woh opponent ko damage nahi kar raha ... bomb phek diya mtlb
+mai dead ho jau phir bhi kill hona chahiye opponent."
+- THE CAUSE was one line on the server. A frag's damage is claimed by its
+  thrower's game when it lands, and the server dropped every claim from a
+  dead player. So a frag in the air died with its thrower. (The thrower's
+  own game had it right: it kept the frag flying and sent the claim.)
+- NOW: a frag or a rocket the server saw you launch while you were ALIVE may
+  still land its damage after you die, for as long as it can be in the air
+  (a frag: its fuse and a little; a rocket: 9 s), once per victim. The kill
+  and the score are yours.
+- A dead player still cannot fire. Bullets, knife, a frag never thrown, a
+  second claim for the same victim, a claim after the window: all refused,
+  as before.
+- Already true, unchanged: a molotov's fire (the server's since v2.19), C4
+  and a mine outlive whoever placed them; Bot Ops operators' frags too.
+- NOT changed: a frag you are still HOLDING (cooking) when you are killed
+  is not dropped at your feet. Nobody asked; say so if you want it.
+- Proof in the real game: G throws, a sniper kills the thrower 0.34 s
+  later, the frag lands 2.7 s after the throw and kills, credited to the
+  dead thrower. The same script against v2.19.0: the victim is untouched.
+
+## 2. Bot Ops: vehicles catch fire, then explode — Urban and Urban Small
+"first drop mei car ya bus mei fire hona chahiye phir woh bhi blast hona
+chahiye next blast mei aur dhuaa nikalte rehna chahiye pure match mei, saare
+vehicles blast ho sakta hai aur uske 50m mei koi player raha toh dead, koi
+bhi player ho dead." And, asked: "parked vehicles too. yes any player near
+the 50m area will die anyone."
+- EVERY vehicle is in it: the 130 parked on Urban, the 42 parked on Urban
+  Small, and everything you can drive on Urban. Bot Ops Medium, Hard and
+  Extreme only; every other mode is exactly as it was (v2.18's rule: a frag
+  takes a quarter of a hull).
+- FIRST blast within 5 m of the hull: it is on fire. It burns until the
+  next one — no timer. It hurts nobody. A driving vehicle keeps driving,
+  burning.
+- SECOND blast: it explodes. Everyone within 50 m dies — you, your squad,
+  the operators, spawn-protected or not, in cover or not, on a roof or not.
+  Operators killed are the kills (and BLAST kills) of whoever caused it;
+  your own death and your squad-mates' are deaths, not kills.
+- A blast is a frag, a rocket, a mine or C4 — yours or an Extreme
+  operator's. Bullets do not set a parked vehicle alight. A DRIVING vehicle
+  shot to pieces still blows up as it always did — and in Bot Ops that
+  explosion now kills to 50 m as well.
+- CHAINS: an explosion reaches the vehicles within 8 m of it a quarter of a
+  second later. One that was already burning goes up too; one that was
+  whole catches fire. So a chain only runs through vehicles that were
+  already alight — a bus stand does not go up from one frag.
+- The wreck: burnt black, on its rims, leaning, plates gone; it burns down
+  for a quarter of a minute and SMOKES FOR THE REST OF THE MATCH. A burn
+  mark stays on the ground (v2.19's marks). A driving sedan or bus leaves
+  a husk where it died (a husk has no collider: you can walk through it).
+- Somebody who joins mid-match sees every fire, wreck and husk. The next
+  match starts with the city whole. If the display has to be rebuilt
+  mid-match (the black-screen rescue), the state goes back on.
+- THE DEATH SCREEN says what happened: "A vehicle blew up 16 m from you. It
+  kills everyone within 50 m." The feed: [VEHICLE BLAST].
+- What it looks like. On fire: flames out of the windows, round the sides
+  and along the roof — the fire is the shape of the vehicle — and black
+  smoke off the top. The explosion: the largest fireball in the game, a
+  pressure ring that runs out to the full 50 m, a dust wave torn off the
+  ground, burning panels thrown high, fuel burning along the road, and for
+  a bus or a lorry a second bang a beat later.
+- Cost: nothing is drawn that you are not near. The six nearest burning
+  vehicles burn in full, the next eight thinned, the rest wait until you
+  come closer; the ten nearest wrecks smoke. Explosions that come in a
+  burst are each drawn lighter.
+- The numbers are in one place: CFG.BOTOPS.havoc = { reach: 5,
+  killRadius: 50, chainReach: 8, chainMs: 280 }.
+
+## Things to know before you play it
+- About nine tenths of the ground on both maps is within 50 m of a parked
+  vehicle (92% on Urban Small, 87% on Urban, measured over the area the
+  vehicles span). Once vehicles start burning, most of the map is one blast
+  from death. That is the rule as asked; it is one number to change.
+- You cannot throw a frag 50 m. Blowing up a burning vehicle with a frag
+  kills you unless you are behind 50 m by the time it lands. Rockets, a
+  mine an operator walks onto, or C4 are the ways to do it and live.
+- Extreme operators throw frags and lay mines. They will set vehicles
+  alight, and blow them up, near you — and die of it themselves.
+
+## Gates
+- NEW tools/verify-v220.js (66 checks): the rule on the real server
+  modules (fire then explosion, who dies, who is credited, the chain, a
+  driving vehicle, bullets, mines, late joiners, no other mode); the parked
+  list identical on server and client; the client's copy burnt and made
+  whole; and two live sections — the dead thrower's frag, and a Bot Ops
+  room with a parked vehicle.
+- verify-bandwidth: budget 563 -> 571 KB (570 measured), itemised.
+- verify-v218, verify-v219: two reads widened for the changed lines.
+
 # v2.19.0 (build 54) — FIRE THAT KILLS, GROUND THAT REMEMBERS, A CITY OF REAL VEHICLES, EXTREME (2026-12-03)
 
 Rahul's five points of 3 December, as one release.

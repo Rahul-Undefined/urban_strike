@@ -318,8 +318,78 @@ ok(pictures.length <= 2 && picBytes / 1024 <= PICTURE_BUDGET_KB,
    more: about 44% of what is downloaded is comments. Serving the scripts
    with comments stripped (the repository untouched) would take first load
    from 562 KB to roughly 330 KB. It changes what the browser is sent, so it
-   waits for Rahul's yes. */
-const GZ_BUDGET_KB = 563;
+   waits for Rahul's yes.
+
+   v2.20.0 - 563 -> 571. A BOMB THROWN IS A BOMB THROWN; BOT OPS VEHICLES BURN
+   AND BLOW UP. +8 KB, itemised:
+     effects.js             the fire shaped like the vehicle that is burning
+                            (out of the windows, along the roof), the vehicle
+                            blast (pressure ring to 50 m, the dust wave, metal,
+                            fuel, a second bang for a bus), smoke that does not
+                            stop, and the budgets that keep many of them cheap  3.4 KB
+     vehicles.js            a parked copy set alight, burnt, re-posed and made
+                            whole again (also after a display rescue); the husk
+                            a driving vehicle leaves                            2.9 KB
+     world.js, districts    the parked list (which vehicle is "number 17")      0.5 KB
+     world.config, ui,
+     net, game, index.html  the rule's numbers, the death line, the hooks,
+                            two field-manual lines                              0.7 KB
+   570 KB measured. ~9,330 -> ~9,205 fresh loads per 5 GB.
+   The dead-thrower fix cost nothing here: it is three lines on the server.
+   The standing proposal (serve the scripts with comments stripped: 570 KB ->
+   about 335 KB) still waits for Rahul's yes.
+
+   v2.21.0 - 571 -> 584. BUILDINGS COME DOWN (Bot Ops, Urban Small). +13 KB,
+   itemised:
+     structures.js (new)    which boxes are which building, the mound one
+                            leaves, where its pieces land                       4.0 KB
+     world.js               taking one building out of the merged map, the
+                            mound as a mesh and as colliders                    4.0 KB
+     effects.js             the fall: charges, the building's own pieces
+                            dropping, dust, the pieces thrown clear             3.4 KB
+     vehicles.js, merge.js  hearing "hit" and "fall", burying what was parked
+                            inside; the merge remembering each structure's run  1.5 KB
+     ui, config, index.html the death line, the rule's numbers, a manual line   0.3 KB
+   583 KB measured. ~9,205 -> ~8,990 fresh loads per 5 GB.
+   About a third of all of it is comments. The standing proposal (serve the
+   scripts with comments stripped: 583 KB -> about 340 KB) still waits for
+   Rahul's yes.
+
+   v2.22.0: 584 -> 595. "Gunshot animations across all guns thora better karo
+   ... gunshot gun travel" and "Ek flamethrower gun add karo ... ekdum solid
+   animation and motion graphics hona chahiye iss gun ka." 11.2 KB gz,
+   itemised (measured per file against v2.21.0):
+     effects.js             a round that travels and what waits for it, the
+                            flash by class, the flame jet (pool, ramp, wall
+                            splash, core and glare), a body on fire            7.4 KB
+     weapons/system.js      the stream — who is in the cone — the Bot Ops kit,
+                            the gun's own animation, every shot naming its gun  1.6 KB
+     viewmodels.js          the flamethrower in the hand                        0.8 KB
+     weapons.config.js      its numbers and the reasoning                       0.6 KB
+     net.js                 other people's rounds, flashes, jets; 'aflame'      0.4 KB
+     index.html, ui, config two manual lines, FUEL on the HUD, drops everywhere 0.4 KB
+   594 KB measured. ~8,990 -> ~8,820 fresh loads per 5 GB. The proposal to
+   serve scripts with comments stripped (594 KB -> about 345 KB) still waits. 
+   v2.23.0: 595 -> 608. "staging area ko thora modern kar sakte hai ... pura
+   player ka avatar ek ek karke join karta ... Avatar ke neeche player name."
+   12.7 KB gz, itemised (measured per file against v2.22.0):
+     ui/lineup.js (new)     where everybody stands (one side, two, squads; one
+                            rank and two), the stage, the walking on and off,
+                            the plates following their operators               10.0 KB
+     style.css              the stage, the plates, VS, the page round it        2.1 KB
+     ui.js, index.html,     rows that say whose they are, the stage round the
+     game.js                list, the stage coming down for the match           0.6 KB
+   607 KB measured. ~8,820 -> ~8,635 fresh loads per 5 GB. Serving scripts
+   with comments stripped (607 KB -> about 350 KB) still waits for a yes. 
+   v2.24.0: 608 -> 611. Bot Ops: the hostile operators as silhouettes behind
+   the strike team ("Build it"). 2.6 KB gz, itemised (measured per file
+   against v2.23.0):
+     ui/lineup.js           where they stand, the figures, the light and mist,
+                            stepping out and back                               2.4 KB
+     style.css, index.html  the count in the corner; the manual line            0.2 KB
+   610 KB measured. ~8,635 -> ~8,594 fresh loads per 5 GB. Serving scripts
+   with comments stripped (610 KB -> about 350 KB) still waits for a yes. */
+const GZ_BUDGET_KB = 611;
 ok(gz / 1024 <= GZ_BUDGET_KB,
   'first load is ' + (gz / 1024).toFixed(0) + ' KB gzipped (budget ' + GZ_BUDGET_KB + ' KB)' +
   '  → ' + Math.round(5 * 1024 * 1024 / (gz / 1024)).toLocaleString() + ' fresh loads per 5 GB');

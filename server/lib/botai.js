@@ -228,6 +228,20 @@ module.exports = function initBotAI(ctx) {
     return out;
   }
 
+  /* ===== v2.21 - A BUILDING HAS COME DOWN IN THIS ROOM =====
+     Havoc tells us which. This room's operators stop reading the map's own graph and read a fork of it (botnav.js):
+     the building's walls no longer block their sight, nobody is routed through where it stood, and the mound it
+     left is something to shoot over, not walk onto. Whoever was on a route gives it up and thinks again. */
+  function onCollapse(room, id, SR) {
+    const S = room && room._bots; if (!S || !S.nav || !SR || !SR.list[id]) return 0;
+    if (!S.nav.shared) S.nav = Nav.fork(S.nav);
+    const st = SR.list[id];
+    const n = Nav.collapse(S.nav, st.cols.concat(st.extra), (x, z) => SR.at(x, z) === id, st.box, SR.rubble[id] || []);
+    if (S.hot) S.hot = S.hot.filter(k => !S.nav.nblock[k]);
+    S.list.forEach(bot => { const A = bot && bot.ai; if (A) { A.path = null; A.pi = 0; A.pending = null; A.moving = false; A.thinkAt = 0; } });
+    return n;
+  }
+
   /* ---------------- movement on the graph ---------------- */
   const curNode = (A, nav) => Nav.nearest(nav, A.x, A.z, A.feet, 1.6, 0.9);
   /* ===== v2.17 - TWO ROUTES A TICK, FOR THE WHOLE SQUAD =====
@@ -897,7 +911,7 @@ module.exports = function initBotAI(ctx) {
     }
   }
 
-  return { isBotMode, onMatchStart, onMatchEnd, tick, onShot, removeBots, PROFILES, PERSONAS, SQUAD,
+  return { isBotMode, onMatchStart, onMatchEnd, tick, onShot, removeBots, onCollapse, PROFILES, PERSONAS, SQUAD,
            _resetLife: resetLife, _ensureCount: ensureCount,
            _throwFrag: throwFrag, _resolveFrags: resolveFrags, _ordnance: ordnance, _arcClear: arcClear };   /* v2.19: the ordnance, for tools/verify-v219.js */
 };

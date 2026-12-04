@@ -149,6 +149,7 @@
     var W = C.WEAPONS && C.WEAPONS[w];
     if (!W) return true;                                   // frag, molotov, zone, drone blast...
     if (W.type === 'melee' || W.gear) return true;         // the knife; drone / EMP / C4 slots
+    if (W.flame) return true;                              // v2.22: the flamethrower — "all modes" (Rahul)
     return (C.ASSAULT_GUNS || []).indexOf(w) >= 0;
   };
   /* A loot item a room may roll or draw. Weapons in an assault room must be

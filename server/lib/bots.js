@@ -44,8 +44,28 @@ function pathFrom(waypoints, fillet) {
   try { return vm.runInContext('World.trainPath(' + JSON.stringify({ waypoints: waypoints, fillet: fillet }) + ')', vmCtx.ctx); } catch (e) { return null; }
 }
 const groundCache = Object.create(null);
+const parkedCache = Object.create(null);   /* v2.20 */
 /* v2.13: [x0, z0, x1, z1, kind] for every ground plane of a map ('road', 'turf', 'water', 'dirt') */
 function groundFor(mapId) { buildColliders(mapId); return groundCache[mapId] || []; }
+function parkedFor(mapId) { buildColliders(mapId); return parkedCache[mapId] || []; }
+/* v2.21: the buildings of a map that has them coming down (Bot Ops; CFG.BOTOPS.havoc.structMaps) — which colliders
+   are which structure, and the mound each leaves. The same arithmetic every client runs on its own build
+   (public/src/environment/structures.js); null on every other map. */
+const Structures = require('../../public/src/environment/structures.js');
+const structCache = Object.create(null);
+function structsFor(mapId) {
+  const maps = (CFG.BOTOPS && CFG.BOTOPS.havoc && CFG.BOTOPS.havoc.structMaps) || [];
+  if (maps.indexOf(mapId) < 0) return null;
+  if (structCache[mapId] !== undefined) return structCache[mapId];
+  let R = null;
+  try {
+    const cols = buildColliders(mapId);
+    R = Structures.find(cols, { bound: (CFG.MAPS[mapId] || {}).bound || 108, parked: parkedFor(mapId).map(p => p.box) });
+    R.rubble = R.list.map(s => Structures.rubble(R, s.id));
+    R.at = (x, z) => Structures.at(R, x, z);
+  } catch (e) { console.error('[structures]', mapId, e && e.message); R = null; }
+  return (structCache[mapId] = R);
+}
 function buildColliders(mapId) {
   if (colliderCache[mapId]) return colliderCache[mapId];
   let cols = [];
@@ -89,9 +109,11 @@ function buildColliders(mapId) {
                   s: World._stairs().map(function(f){ return {
                     sx: f.sx, sy: f.sy, sz: f.sz, dirX: f.dirX, dirZ: f.dirZ,
                     topY: f.topY, endX: f.endX, endZ: f.endZ }; }),
-                  g: (World.minimapGround || []).map(function(r){ return [r[0], r[1], r[2], r[3], r[4]]; }) }; })();`,
+                  g: (World.minimapGround || []).map(function(r){ return [r[0], r[1], r[2], r[3], r[4]]; }),
+                  p: (World.builtMap === 'urban' || World.builtMap === 'urbansmall' ? (World._parked || []) : []).map(function(v){ return { kind: v.kind, x: v.x, z: v.z, ry: v.ry, box: v.box.slice() }; }) }; })();`,
       ctx, { filename: '<bot-colliders>' });
     cols = built.c;
+    parkedCache[mapId] = built.p || [];   /* v2.20: the parked vehicles, in build order (server/lib/havoc.js) */
     groundCache[mapId] = built.g || [];   /* v2.13: the road/turf/water planes the builder laid (vehicle parking reads the roads) */
     vmCtx.ctx = ctx;   /* v1.0q: kept for pathFrom() */
     /* v1.0f: the train's path, evaluated in the same vm that built the map —
@@ -390,5 +412,5 @@ module.exports = function initGeometryHarness(ctx) {
   /* v1.0d: no bots. The factory shape survives for the thirty callers; every
      former product verb is gone rather than stubbed, so a call site that still
      expects one fails loudly at load instead of silently fielding nothing. */
-  return { buildColliders, stairsFor, planClimb, segmentBlocked, groundAt, bodyBlocked, trainPath, pathFrom, groundFor };
+  return { buildColliders, stairsFor, planClimb, segmentBlocked, groundAt, bodyBlocked, trainPath, pathFrom, groundFor, parkedFor, structsFor };
 };

@@ -833,17 +833,30 @@ var Net = (function () {
     socket.on('shoot', function (d) {
       var o = new THREE.Vector3(d.o[0], d.o[1], d.o[2]);
       AudioSys.shot(d.w, o, { supp: !!d.sup });
-      if (!d.sup) FX.muzzle(o, false);
       var r = remotes[d.id];
+      var WD = CFG.WEAPONS[d.w], dir = null;
+      if (r) { var cp = Math.cos(r.rx); dir = new THREE.Vector3(Math.sin(r.ry) * cp, Math.sin(r.rx), -Math.cos(r.ry) * cp).normalize(); }
+      /* v2.22: somebody else's flamethrower is a jet of fire from their nozzle, the way they are looking, as far as it gets */
+      if (WD && WD.flame) {
+        if (r && dir && FX.flameJet) { r.lastShotAt = performance.now(); var fw = World.rayHit(o, dir, WD.range); FX.flameJet('r:' + d.id, o, dir, WD.range, fw ? o.distanceTo(fw.point) : WD.range, false); }
+        return;
+      }
+      if (!d.sup) FX.muzzle(o, false, d.w, dir);   /* v2.22: that gun's flash */
       if (r) {
         // suppressed fire pings the minimap for ~1.2 s instead of 3.5 s
         r.lastShotAt = performance.now() - (d.sup ? (CFG.NET.detectMs - CFG.ATTACH.supp.detectMs) : 0);
-        var cp = Math.cos(r.rx);
-        var dir = new THREE.Vector3(Math.sin(r.ry) * cp, Math.sin(r.rx), -Math.cos(r.ry) * cp).normalize();
         var wh = World.rayHit(o, dir, 140);
-        FX.tracer(o, wh ? wh.point : o.clone().addScaledVector(dir, 100));
-        if (wh) FX.impact(wh.point);
+        FX.tracer(o, wh ? wh.point : o.clone().addScaledVector(dir, 100), null, d.w);   /* v2.22: a round that travels */
+        if (wh) FX.impact(wh.point, dir.clone().negate());
       }
+    });
+    /* v2.22: somebody is burning (the flamethrower). Flames go where they go, for as long as the server says. */
+    socket.on('aflame', function (d) {
+      if (!d || !d.id || !FX.aflame) return;
+      var sec = Math.max(0.4, Math.min(4, (d.ms || 1500) / 1000));
+      if (d.id === myIdV) { FX.aflame(function () { return PlayerCtl.alive ? { x: PlayerCtl.pos.x, y: PlayerCtl.pos.y - (PlayerCtl.halfY || 0.9), z: PlayerCtl.pos.z } : null; }, sec, d.id, true); return; }
+      var rr = remotes[d.id]; if (!rr) return;
+      FX.aflame(function () { var c = rr.renderPos; return c ? { x: c.x, y: c.y - 0.9, z: c.z } : null; }, sec, d.id);
     });
     /* v8.35: the server relays these fields verbatim, so a malformed or
        hostile packet used to reach THREE.Vector3 unchecked — `d.o[0]` on a
@@ -879,6 +892,7 @@ var Net = (function () {
     /* v2.13: who sits where, and a vehicle's end */
     socket.on('vehSeat', function (d) { if (window.Vehicles) Vehicles.onSeat(d); });
     socket.on('vehBoom', function (d) { if (window.Vehicles) Vehicles.onBoom(d); });
+    socket.on('havoc', function (d) { if (window.Vehicles && Vehicles.onHavoc) Vehicles.onHavoc(d); });   /* v2.20: Bot Ops — a vehicle on fire, a vehicle gone */
     socket.on('vehHorn', function (d) { if (window.Vehicles) Vehicles.onHorn(d); });
     socket.on('droneHit', function (d) { UI.droneHealth && UI.droneHealth(d.id, d.hp); });
     socket.on('droneKilled', function () { UI.toast('Drone destroyed'); });

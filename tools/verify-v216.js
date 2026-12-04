@@ -313,8 +313,8 @@ const meshesOf = (g) => { const out = []; (function walk(o) { (o.children || [])
   ok(/if \(mdl && rig && rig\.visible && firstPerson && mdl\.userData && mdl\.userData\.muzzleZ !== undefined && mdl\.localToWorld\)/.test(sys) && /mdl\.userData\.muzzleZ - \(\(atts && atts\.muzzle\) \? 0\.2 : 0\)/.test(sys),
     'the flash, the tracer and the smoke leave from the muzzle of the model on screen (and from the end of the can, when one is fitted)');
   const fx = read('public/src/effects/effects.js');
-  ok(/blending: THREE\.AdditiveBlending, rotation: Math\.random\(\) \* 6\.283/.test(fx) && /add\(burst, 0\.055,/.test(fx) && /flashTex = new THREE\.CanvasTexture\(cv\)/.test(fx),
-    'the flash is a painted burst added to the frame, turned to a new angle every shot and gone in 55 ms — not a yellow square');
+  ok(/blending: THREE\.AdditiveBlending, rotation: Math\.random\(\) \* 6\.283/.test(fx) && /add\(burst, 0\.055 \+ 0\.012 \* K\.flash,/.test(fx) && /flashTex = new THREE\.CanvasTexture\(cv\)/.test(fx),
+    'the flash is a painted burst added to the frame, turned to a new angle every shot and gone in 55 ms and a little more for a bigger gun (v2.22: 64 for a pistol, 78 for a sniper) — not a yellow square');
   ok(/if \(flashTex \|\| typeof document === 'undefined'\) return;/.test(fx), 'painted once, on first use');
 }
 

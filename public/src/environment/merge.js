@@ -8,28 +8,45 @@
   else root.StaticMerge = factory();
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
-  function merge(THREE, sc) {
-    var batches = {}, victims = [];
+  /* v2.21: `tagOf(mesh)` (optional) names the STRUCTURE a mesh is part of (an integer, or -1). With it, every batch
+     keeps each structure's pieces together and the result says where they went — ranges[tag] = [{ mesh, v0, vn }],
+     the run of vertices in each merged mesh, and loose[tag] = [meshes left un-merged] — so that one building can
+     later be taken out of the picture (World.collapse) without un-merging the map. Without it nothing changes. */
+  function merge(THREE, sc, tagOf) {
+    var batches = {}, victims = [], ranges = {}, loose = {}, t;
+    function keep(o) { if (!tagOf || !o.isMesh || o.isInstancedMesh) return; t = tagOf(o); if (t >= 0) (loose[t] = loose[t] || []).push(o); }
     for (var i = 0; i < sc.children.length; i++) {
       var o = sc.children[i];
-      if (!o.isMesh || o.matrixAutoUpdate !== false) continue;
+      if (!o.isMesh || o.matrixAutoUpdate !== false) { keep(o); continue; }
       var gt = o.geometry && o.geometry.type;
-      if (gt !== "BoxGeometry" && gt !== "CylinderGeometry" && gt !== "ConeGeometry") continue;
-      if (!o.material || o.material.type !== "MeshLambertMaterial") continue;
-      if (!o.geometry.index || !o.geometry.attributes.uv) continue;
+      if (gt !== "BoxGeometry" && gt !== "CylinderGeometry" && gt !== "ConeGeometry") { keep(o); continue; }
+      if (!o.material || o.material.type !== "MeshLambertMaterial") { keep(o); continue; }
+      if (!o.geometry.index || !o.geometry.attributes.uv) { keep(o); continue; }
       var key = o.material.uuid + "|" + (o.castShadow ? 1 : 0) + "|" + (o.receiveShadow ? 1 : 0);
       (batches[key] = batches[key] || { mat: o.material, cast: o.castShadow, recv: o.receiveShadow, list: [] }).list.push(o);
     }
     var made = 0;
     for (var k in batches) {
       var b = batches[k];
-      if (b.list.length < 2) continue;
+      if (b.list.length < 2) { keep(b.list[0]); continue; }
+      var segs = null;
+      if (tagOf) {
+        /* each structure's pieces side by side (a stable sort: within a structure the build order stands) */
+        var tagged = b.list.map(function (m, n) { return { m: m, t: tagOf(m), n: n }; });
+        tagged.sort(function (x, y) { return (x.t - y.t) || (x.n - y.n); });
+        b.list = tagged.map(function (e) { return e.m; }); b.tags = tagged.map(function (e) { return e.t; });
+        segs = [];
+      }
       var vTot = 0, iTot = 0;
       b.list.forEach(function (m) { vTot += m.geometry.attributes.position.count; iTot += m.geometry.index.count; });
       var pos = new Float32Array(vTot * 3), nor = new Float32Array(vTot * 3), uv = new Float32Array(vTot * 2);
       var idx = new Uint32Array(iTot);
       var vo = 0, io = 0;
-      b.list.forEach(function (m) {
+      b.list.forEach(function (m, mi) {
+        if (segs && b.tags[mi] >= 0) {
+          var last = segs.length ? segs[segs.length - 1] : null, nv = m.geometry.attributes.position.count;
+          if (last && last[0] === b.tags[mi] && last[1] + last[2] === vo) last[2] += nv; else segs.push([b.tags[mi], vo, nv]);
+        }
         var e = m.matrix.elements;
         var pa = m.geometry.attributes.position.array, na = m.geometry.attributes.normal.array;
         var ua = m.geometry.attributes.uv.array, ia = m.geometry.index.array;
@@ -59,9 +76,10 @@
       mm.matrixAutoUpdate = false; mm.updateMatrix();
       sc.add(mm);
       made++;
+      if (segs) for (var sg = 0; sg < segs.length; sg++) (ranges[segs[sg][0]] = ranges[segs[sg][0]] || []).push({ mesh: mm, v0: segs[sg][1], vn: segs[sg][2] });
     }
     victims.forEach(function (m) { sc.remove(m); m.geometry.dispose(); });
-    return { merged: made, absorbed: victims.length };
+    return { merged: made, absorbed: victims.length, ranges: ranges, loose: loose };
   }
   return { merge: merge };
 });

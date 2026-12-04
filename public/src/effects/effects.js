@@ -22,16 +22,96 @@ var FX = (function () {
     live.push({ mesh: mesh, life: 0, ttl: ttl, update: update });
   }
 
-  function tracer(from, to, color) {
+  /* ===== v2.22 - EVERY GUN, LOOKED AT AGAIN =====
+     Rahul: "Gunshot animations across all guns thora better karo ... gunshot gun travel yeh sab ko better
+     karo ekdum original type across all modes and across all maps."
+     Until now a shot was a line: a 3 cm bar from the muzzle to wherever the round ended, all of it at once,
+     gone in 90 ms — the same bar for a pistol and for an AWM. Now:
+       THE ROUND TRAVELS  a short bright streak leaves the muzzle and FLIES to where it lands, at a speed and
+                          a length that are the gun's (a pistol's is short and slow, a sniper's long and fast
+                          and it leaves a thread of vapour); what it does on arrival — the dust, the sparks,
+                          the blood — happens when it ARRIVES, not when the trigger was pulled
+       THE FLASH          is the gun's too: a pistol pops, a rifle barks, a shotgun and a sniper bloom and
+                          throw sparks, an LMG keeps a haze of smoke at the muzzle
+       THE IMPACT         throws dust off the surface, chips, sparks and a spark of light
+     Nothing here is hit registration: where a round lands and what it does was decided before any of this is
+     drawn. One table, read by weapon id (CFG.WEAPONS), so a new gun gets a class without being listed. */
+  var KIND = {
+    pistol:  { flash: 0.72, bloom: 0, smoke: 1, sparks: 0, light: 0.8, spd: 250, len: 4.5, wid: 0.026, shake: 0.010, vapour: 0 },
+    smg:     { flash: 0.82, bloom: 0, smoke: 1, sparks: 0, light: 0.9, spd: 270, len: 5.5, wid: 0.026, shake: 0.010, vapour: 0 },
+    rifle:   { flash: 1.00, bloom: 0, smoke: 2, sparks: 0, light: 1.0, spd: 330, len: 7.0, wid: 0.030, shake: 0.016, vapour: 0 },
+    lmg:     { flash: 1.22, bloom: 1, smoke: 3, sparks: 2, light: 1.25, spd: 330, len: 8.0, wid: 0.034, shake: 0.024, vapour: 0 },
+    shotgun: { flash: 1.65, bloom: 1, smoke: 3, sparks: 5, light: 1.6, spd: 230, len: 3.2, wid: 0.022, shake: 0.060, vapour: 0 },
+    sniper:  { flash: 1.95, bloom: 1, smoke: 3, sparks: 4, light: 1.9, spd: 560, len: 12.0, wid: 0.042, shake: 0.080, vapour: 1 }
+  };
+  function gunKind(id) {
+    var W = id && typeof CFG !== 'undefined' && CFG.WEAPONS ? CFG.WEAPONS[id] : null;
+    if (!W) return KIND.rifle;
+    if ((W.pellets || 1) > 1) return KIND.shotgun;
+    if (W.scope === true || W.type === 'bolt') return KIND.sniper;
+    if (id === 'pistol' || W.type === 'pistol') return KIND.pistol;
+    if ((W.mag || 0) >= 75) return KIND.lmg;
+    if ((W.dmg || 99) <= 32) return KIND.smg;          // a pistol-calibre automatic (a FAMAS is fast, but it is a rifle)
+    return KIND.rifle;
+  }
+  /* things that happen a moment from now, on the effects' own clock (a round arriving) */
+  var fxClock = 0, later = [], eta = null;
+  function after(sec, fn) { later.push({ at: fxClock + sec, fn: fn }); }
+  function runLater() {
+    for (var i = later.length - 1; i >= 0; i--) if (later[i].at <= fxClock) { var f = later[i].fn; later.splice(i, 1); try { f(); } catch (e) { /* an effect is never worth an error */ } }
+  }
+  /* how long until the round that was just fired reaches `point` (0 if none is on its way there) */
+  function etaFor(point) {
+    if (!eta || fxClock - eta.at > 0.05 || !point) return 0;
+    for (var i = 0; i < eta.list.length; i++) { var e = eta.list[i]; if (Math.abs(e.x - point.x) < 0.3 && Math.abs(e.y - point.y) < 0.3 && Math.abs(e.z - point.z) < 0.3) return e.t; }
+    return 0;
+  }
+  var roundGeo = new THREE.BoxGeometry(1, 1, 1);
+  var roundMat = new THREE.MeshBasicMaterial({ color: 0xfff0c8, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+  var haloMat = new THREE.MeshBasicMaterial({ color: 0xffb060, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false });
+  var vapourMat = new THREE.MeshBasicMaterial({ color: 0xcfd6dc, transparent: true, opacity: 0.22, depthWrite: false });
+  var _trDir = new THREE.Vector3();
+  /* a piece of a round's path, all of it at once (a SIMULATED round — a sniper's — is already moving: each frame draws the piece it covered) */
+  function streak(from, to, w) {
+    var dir = new THREE.Vector3().subVectors(to, from), len = dir.length();
+    if (len < 0.05) return;
+    var K = gunKind(w), core = new THREE.Mesh(roundGeo, roundMat); core.userData.sharedGeo = true; core.userData.sharedMat = true;
+    core.position.copy(from).addScaledVector(dir, 0.5); core.lookAt(to); core.scale.set(K.wid, K.wid, len);
+    add(core, 0.07, null);
+    var halo = new THREE.Mesh(roundGeo, haloMat); halo.userData.sharedGeo = true; halo.userData.sharedMat = true;
+    halo.position.copy(core.position); halo.quaternion.copy(core.quaternion); halo.scale.set(K.wid * 3.4, K.wid * 3.4, len);
+    add(halo, 0.07, null);
+  }
+  /* A round from `from` to `to`. `w` is the weapon's id (its class decides the streak); returns the seconds it takes. */
+  function tracer(from, to, color, w) {
     var dir = new THREE.Vector3().subVectors(to, from);
     var len = dir.length();
-    if (len < 0.5) return;
-    /* v2.0: a 90 ms streak does not need its own material to fade — one shared
-       material, scaled geometry, no per-shot allocation of a material */
-    var m = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, len), tracerMat); m.userData.sharedMat = true;
-    m.position.copy(from).addScaledVector(dir, 0.5);
-    m.lookAt(to);
-    add(m, 0.09, null);
+    if (len < 0.5) return 0;
+    dir.multiplyScalar(1 / len);
+    var K = gunKind(w), dur = len / K.spd, streak = Math.min(len * 0.6, K.len), fx0 = from.x, fy0 = from.y, fz0 = from.z;
+    var core = new THREE.Mesh(roundGeo, roundMat); core.userData.sharedGeo = true; core.userData.sharedMat = true;
+    var halo = new THREE.Mesh(roundGeo, haloMat); halo.userData.sharedGeo = true; halo.userData.sharedMat = true;
+    core.position.copy(from); core.lookAt(to); core.scale.set(K.wid, K.wid, 0.05);
+    halo.quaternion.copy(core.quaternion); halo.position.copy(from); halo.scale.set(K.wid * 3.4, K.wid * 3.4, 0.05);
+    var place = function (m, t, wide) {
+      var head = Math.min(len, t * (len + streak)), tail = Math.max(0, t * (len + streak) - streak), mid = (head + tail) / 2, L = Math.max(0.05, head - tail);
+      m.position.set(fx0 + dir.x * mid, fy0 + dir.y * mid, fz0 + dir.z * mid);
+      /* a round 3 cm across is under a pixel at 20 m: it is drawn wider the further from the eye it is, so it stays a
+         bright line you can follow all the way out (it is about as wide on screen at 60 m as at 8) */
+      if (camera) { var cd = camera.position.distanceTo(m.position); if (cd > 8) wide *= Math.min(7, cd / 8); }
+      m.scale.set(wide, wide, L);
+    };
+    var life = dur * (len + streak) / len;
+    add(core, life, function (e, t) { place(e.mesh, t, K.wid); });
+    add(halo, life, function (e, t) { place(e.mesh, t, K.wid * 3.4); });
+    if (K.vapour && len > 12) {                                        // a heavy round leaves the air it went through
+      var vp = new THREE.Mesh(roundGeo, vapourMat); vp.userData.sharedGeo = true; vp.userData.sharedMat = true;
+      vp.quaternion.copy(core.quaternion); vp.position.set(fx0 + dir.x * len / 2, fy0 + dir.y * len / 2, fz0 + dir.z * len / 2); vp.scale.set(0.001, 0.001, len);
+      add(vp, dur + 0.75, function (e, t) { var a = t * (dur + 0.75); var k = a < dur ? 0.2 : Math.max(0, 1 - (a - dur) / 0.75); e.mesh.scale.set(0.05 * k + 0.001, 0.05 * k + 0.001, len); e.mesh.position.y += 0.08 * (1 / 60); });
+    }
+    if (!eta || fxClock - eta.at > 0.05) eta = { at: fxClock, list: [] };
+    eta.list.push({ x: to.x, y: to.y, z: to.z, t: dur });
+    return dur;
   }
 
   /* v1.0z: one spark geometry for every spark ever — five fresh BoxGeometries
@@ -42,11 +122,39 @@ var FX = (function () {
   var puffMat = new THREE.SpriteMaterial({ color: 0x9aa0a6, transparent: true, opacity: 0.3, depthWrite: false });
   var holeMat = new THREE.SpriteMaterial({ color: 0x14171c, transparent: true, opacity: 0.85, depthWrite: false });
   var _holeTmp = new THREE.Vector3();
-  function impact(point) {
-    for (var i = 0; i < 5; i++) {
+  var chipGeo = new THREE.BoxGeometry(0.045, 0.03, 0.04), chipMat = new THREE.MeshBasicMaterial({ color: 0x4a4a48 });
+  var glintMat = null;
+  /* `normal` (optional): the way the surface faces — the dust comes off it. A round still in the air lands when it lands. */
+  function impact(point, normal) {
+    var wait = etaFor(point);
+    if (wait > 0.03) { var p0 = point.clone(), n0 = normal && normal.clone ? normal.clone() : null; after(wait, function () { impactNow(p0, n0); }); return; }
+    impactNow(point, normal);
+  }
+  function impactNow(point, normal) {
+    var nx = normal && isFinite(normal.x) ? normal.x : 0, ny = normal && isFinite(normal.y) ? normal.y : 1, nz = normal && isFinite(normal.z) ? normal.z : 0;
+    /* a spark of light where it struck */
+    flashArt();
+    if (puffTex) {
+      if (!glintMat) glintMat = new THREE.SpriteMaterial({ map: puffTex, color: 0xffd9a0, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+      var gl = new THREE.Sprite(glintMat); gl.userData.sharedMat = true; gl.position.copy(point); gl.scale.set(0.34, 0.34, 1);
+      add(gl, 0.07, function (e, t) { var k = 0.34 * (1 - t * 0.8); e.mesh.scale.set(k, k, 1); });
+    }
+    /* chips of whatever it hit, thrown back the way it faces */
+    for (var c = 0; c < 3; c++) {
+      var ch = new THREE.Mesh(chipGeo, chipMat); ch.userData.sharedGeo = true; ch.userData.sharedMat = true;
+      ch.position.copy(point);
+      (function (cv, rr) {
+        add(ch, 0.5 + Math.random() * 0.25, function (e, t, dt) { cv.y -= 13 * dt; e.mesh.position.addScaledVector(cv, dt); e.mesh.rotation.x += rr * dt; e.mesh.rotation.z += rr * 0.7 * dt; });
+      })(new THREE.Vector3(nx * (1.5 + Math.random() * 2) + (Math.random() - 0.5) * 2.2, ny * (1.5 + Math.random() * 2) + Math.random() * 1.8, nz * (1.5 + Math.random() * 2) + (Math.random() - 0.5) * 2.2), (Math.random() - 0.5) * 30);
+    }
+    /* a second, slower puff that drifts off the surface: the dust hangs for a moment */
+    var dust = new THREE.Sprite(puffMat); dust.userData.sharedMat = true;
+    dust.position.copy(point); dust.scale.set(0.2, 0.2, 1);
+    add(dust, 0.9, function (e, t, dt) { e.mesh.position.x += nx * 0.7 * dt; e.mesh.position.y += (ny * 0.7 + 0.25) * dt; e.mesh.position.z += nz * 0.7 * dt; e.mesh.scale.setScalar(0.2 + t * 1.25); });
+    for (var i = 0; i < 6; i++) {
       var m = new THREE.Mesh(sparkGeo, sparkMat); m.userData.sharedGeo = true; m.userData.sharedMat = true;
       m.position.copy(point);
-      var v = new THREE.Vector3((Math.random() - 0.5) * 4, Math.random() * 3.5, (Math.random() - 0.5) * 4);
+      var v = new THREE.Vector3((Math.random() - 0.5) * 4 + nx * 2.2, Math.random() * 3.5 + ny * 1.2, (Math.random() - 0.5) * 4 + nz * 2.2);
       (function (vv) {
         add(m, 0.3 + Math.random() * 0.2, function (e, t, dt) {
           vv.y -= 12 * dt;
@@ -68,6 +176,11 @@ var FX = (function () {
   }
 
   function bloodPuff(point) {
+    var wait = etaFor(point);                                           /* v2.22: when the round gets there */
+    if (wait > 0.03) { var p0 = point.clone(); after(wait, function () { bloodNow(p0); }); return; }
+    bloodNow(point);
+  }
+  function bloodNow(point) {
     var mist = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x7a1810, transparent: true, opacity: 0.5, depthWrite: false }));
     mist.position.copy(point); mist.scale.set(0.35, 0.35, 1);
     add(mist, 0.4, function (e, t) { e.mesh.scale.setScalar(0.35 + t * 0.8); e.mesh.material.opacity = 0.5 * (1 - t); });
@@ -112,25 +225,43 @@ var FX = (function () {
       puffTex = new THREE.CanvasTexture(pv);
     } catch (err) { flashTex = puffTex = null; }
   }
-  function muzzle(worldPos, isLocal) {
+  /* v2.22: `w` is the weapon's id — the flash is that gun's (KIND). `dir` (optional) is the way the barrel points. */
+  function muzzle(worldPos, isLocal, w, dir) {
     flashArt();
-    var size = (isLocal ? 0.30 : 0.62) * (0.85 + Math.random() * 0.4);
+    var K = gunKind(w), i;
+    var size = (isLocal ? 0.30 : 0.62) * (0.85 + Math.random() * 0.4) * K.flash;
     var burst = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: 0xffffff, transparent: true, opacity: 1, depthWrite: false, blending: THREE.AdditiveBlending, rotation: Math.random() * 6.283 }));
     burst.position.copy(worldPos);
     burst.scale.set(size, size, 1);
-    add(burst, 0.055, function (e, t) { e.mesh.material.opacity = 1 - t * t; e.mesh.scale.setScalar(size * (1 + t * 0.35)); });
-    var wisp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xa7adb3, transparent: true, opacity: 0.28, depthWrite: false }));
-    wisp.position.copy(worldPos);
-    wisp.scale.set(0.12, 0.12, 1);
-    add(wisp, 0.45, function (e, t, dt) {
-      e.mesh.position.y += 0.4 * dt;
-      e.mesh.scale.setScalar(0.12 + t * 0.42);
-      e.mesh.material.opacity = 0.28 * (1 - t);
-    });
+    add(burst, 0.055 + 0.012 * K.flash, function (e, t) { e.mesh.material.opacity = 1 - t * t; e.mesh.scale.setScalar(size * (1 + t * 0.35)); });
+    if (K.bloom && puffTex) {                                           // the big guns light the air round the muzzle
+      var bl = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xffb060, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+      bl.position.copy(worldPos); var bs = size * 2.3; bl.scale.set(bs, bs, 1);
+      add(bl, 0.11, function (e, t) { e.mesh.material.opacity = 0.55 * (1 - t); e.mesh.scale.setScalar(bs * (1 + t * 0.6)); });
+    }
+    var fx = dir && isFinite(dir.x) ? dir.x : 0, fy = dir && isFinite(dir.y) ? dir.y : 0, fz = dir && isFinite(dir.z) ? dir.z : 0;
+    for (i = 0; i < K.smoke; i++) (function (k) {
+      var wisp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: 0xa7adb3, transparent: true, opacity: 0.26, depthWrite: false }));
+      wisp.position.copy(worldPos);
+      var s0 = 0.12 + k * 0.05, vx = fx * (0.9 + k * 0.5) + (Math.random() - 0.5) * 0.3, vz = fz * (0.9 + k * 0.5) + (Math.random() - 0.5) * 0.3, vy = fy * 0.6 + 0.4 + Math.random() * 0.25;
+      wisp.scale.set(s0, s0, 1);
+      add(wisp, 0.45 + k * 0.22, function (e, t, dt) {
+        e.mesh.position.x += vx * dt * (1 - t * 0.7); e.mesh.position.y += vy * dt; e.mesh.position.z += vz * dt * (1 - t * 0.7);
+        e.mesh.scale.setScalar(s0 + t * (0.42 + k * 0.18));
+        e.mesh.material.opacity = 0.26 * (1 - t);
+      });
+    })(i);
+    for (i = 0; i < K.sparks; i++) {                                    // burning powder, out of the muzzle with the shot
+      var sp = new THREE.Mesh(sparkGeo, sparkMat); sp.userData.sharedGeo = true; sp.userData.sharedMat = true;
+      sp.position.copy(worldPos); sp.scale.setScalar(isLocal ? 0.45 : 0.8);
+      (function (vv) { add(sp, 0.16 + Math.random() * 0.14, function (e, t, dt) { vv.y -= 6 * dt; e.mesh.position.addScaledVector(vv, dt); }); })(
+        new THREE.Vector3(fx * (7 + Math.random() * 7) + (Math.random() - 0.5) * 3.5, fy * 8 + (Math.random() - 0.3) * 3, fz * (7 + Math.random() * 7) + (Math.random() - 0.5) * 3.5));
+    }
     if (isLocal && muzzleLight) {
       muzzleLight.position.copy(worldPos);
-      muzzleLight.intensity = 2.6;
+      muzzleLight.intensity = 2.6 * K.light;
       setTimeout(function () { muzzleLight.intensity = 0; }, 45);
+      if (K.shake) shake(K.shake);
     }
   }
 
@@ -504,6 +635,8 @@ var FX = (function () {
   }
 
   function update(dt) {
+    fxClock += dt; if (later.length) runLater();   // v2.22: rounds arriving
+    updateJets(dt);         // v2.22: the flamethrower
     updatePings();          // v9.11: team pings fade on the same clock
     updateFireZones(dt);    // v1.0b
     updateBlast(dt);        // v2.18: the blast's light and lens glow
@@ -627,7 +760,42 @@ var FX = (function () {
   var RAMP_FSMOKE = [[0, 0.34, 0.20, 0.10, 0], [0.14, 0.20, 0.15, 0.12, 0.58], [0.55, 0.11, 0.10, 0.10, 0.46], [1, 0.07, 0.07, 0.08, 0]];
   var RAMP_DIRT   = [[0, 0.30, 0.24, 0.17, 0], [0.06, 0.34, 0.27, 0.19, 0.95], [0.5, 0.33, 0.28, 0.21, 0.8], [1, 0.36, 0.32, 0.27, 0]];
   var fires = [], fireZones = {}, fireLight = null, fireSeq = 0;
+  /* v2.20: a VEHICLE on fire. The fire is the shape of the thing that is burning: flames out of the
+     windows and round the sides of the hull (they are drawn just outside it, or the body would hide
+     them), flames along the roof, and black smoke off the top — the tell that the next blast sends it up.
+     Local frame: the group is turned with the vehicle, x across it, z along it. */
+  function hullSpawn(F, P, H) {
+    var z = F.size, x, zz, y, sc;
+    P.age = 0; P.on = true; P.s.visible = true;
+    if (P.kind === 2) {
+      var cs = Math.cos(F.grp.rotation.y), sn = Math.sin(F.grp.rotation.y), wx = 0.6 + rnd(-0.3, 0.3), wz = 0.3 + rnd(-0.3, 0.3);
+      P.s.position.set(rnd(-H.hw, H.hw) * 0.8, H.top + z * rnd(0.5, 1.5), rnd(-H.hl, H.hl) * 0.85);
+      P.vx = wx * cs - wz * sn; P.vz = wx * sn + wz * cs; P.vy = rnd(2.0, 3.4) * (0.7 + z * 0.3);      // the same wind as every other smoke on the map
+      P.ttl = rnd(2.8, 4.4); P.s0 = z * rnd(1.1, 1.5); P.s1 = z * rnd(3.0, 4.2); P.asp = 1; P.m.rotation = Math.random() * 6.2832; P.spin = rnd(-0.5, 0.5);
+      return;
+    }
+    if (Math.random() < 0.6) {                                                    // out of the windows, round the sides
+      var e = 0.24, u = Math.random() * 4 * (H.hw + H.hl);
+      if (u < 2 * H.hl) { x = H.hw + e; zz = u - H.hl; }
+      else if (u < 4 * H.hl) { x = -(H.hw + e); zz = u - 3 * H.hl; }
+      else if (u < 4 * H.hl + 2 * H.hw) { zz = H.hl + e; x = u - 4 * H.hl - H.hw; }
+      else { zz = -(H.hl + e); x = u - 4 * H.hl - 3 * H.hw; }
+      y = H.top * rnd(0.28, 0.66); sc = rnd(0.72, 1.05);
+    } else { x = rnd(-H.hw, H.hw) * 0.8; zz = rnd(-H.hl, H.hl) * 0.9; y = H.top * rnd(0.86, 1.0); sc = rnd(0.9, 1.3); }   // along the roof
+    if (P.kind === 0) {
+      P.s.position.set(x, y + z * sc * 0.35, zz);
+      P.vx = rnd(-0.25, 0.25); P.vz = rnd(-0.25, 0.25); P.vy = z * sc * rnd(1.3, 2.4);
+      P.ttl = rnd(0.5, 0.95); P.s0 = z * sc * rnd(1.2, 1.6); P.s1 = z * sc * rnd(0.45, 0.7); P.asp = rnd(1.3, 1.75);
+      P.m.rotation = rnd(-0.3, 0.3); P.spin = rnd(-0.5, 0.5);
+    } else {
+      P.s.position.set(x, y + z * sc * 0.2, zz);
+      P.vx = rnd(-0.2, 0.2); P.vz = rnd(-0.2, 0.2); P.vy = z * sc * rnd(0.5, 1.1);
+      P.ttl = rnd(0.4, 0.8); P.s0 = z * sc * rnd(1.5, 2.1); P.s1 = z * sc * rnd(0.8, 1.2); P.asp = rnd(0.7, 1.05);
+      P.m.rotation = rnd(-0.5, 0.5); P.spin = rnd(-0.8, 0.8);
+    }
+  }
   function fireSpawn(F, P) {
+    if (F.hull) return hullSpawn(F, P, F.hull);
     var R = F.R, z = F.size, a = Math.random() * 6.2832, rr, sc;
     P.age = 0; P.on = true; P.s.visible = true;
     if (P.kind === 2) {                                                         // smoke: leaves the top, leans with the wind
@@ -651,15 +819,24 @@ var FX = (function () {
       P.m.rotation = rnd(-0.5, 0.5); P.spin = rnd(-0.8, 0.8);
     }
   }
-  /* a fire `radius` metres across the ground at `pos`, burning for `sec`. Returns its handle (fireStop puts it out early). */
-  function fire(pos, radius, sec) {
+  /* a fire `radius` metres across the ground at `pos`, burning for `sec`. Returns its handle (fireStop puts it out early).
+     opt (v2.20, a vehicle on fire): `bare` leaves out the lit ground and the edge line, which mark ground that will
+     burn YOU — a burning car's does not. `hull` { hw, hl, top, ry } makes it the fire OF a vehicle that size standing
+     at `pos` (its base, exactly: no ray is cast — it would land on the vehicle's own roof); `k` thins it out (what is
+     left burning on a wreck). `lift` raises an ordinary fire. */
+  function fire(pos, radius, sec, opt) {
     if (!scene || typeof document === 'undefined') return null;
-    var T = blastAssets(), q = blastQuality(), R = Math.max(0.8, radius || 3), area = R * R, i, k;
-    var gy = groundBelow(pos); if (gy === null) gy = pos.y;
-    var F = { id: ++fireSeq, R: R, size: Math.max(0.8, Math.min(3.4, 0.75 + R * 0.15)), age: 0, dur: Math.max(0.4, sec || 5), k: 0,
-      parts: [], grp: new THREE.Group(), glow: null, ring: null, pts: null, eP: null, eV: null, eA: null, ne: 0 };
+    opt = opt || {};
+    var H = opt.hull || null;
+    var T = blastAssets(), q = blastQuality() * (opt.k || 1), R = H ? Math.max(H.hw, H.hl) : Math.max(0.8, radius || 3), area = H ? (2 * H.hw + 0.6) * 2 * H.hl : R * R, i, k;
+    var gy = H ? pos.y : groundBelow(pos); if (gy === null) gy = pos.y;
+    gy += opt.lift || 0;
+    var F = { id: ++fireSeq, R: R, size: H ? Math.max(1, Math.min(1.75, 0.8 + H.top * 0.27)) : Math.max(0.8, Math.min(3.4, 0.75 + R * 0.15)), age: 0, dur: Math.max(0.4, sec || 5), k: 0,
+      parts: [], grp: new THREE.Group(), glow: null, ring: null, pts: null, eP: null, eV: null, eA: null, ne: 0, hull: H, lod: 0, d: 0 };
     F.grp.position.set(pos.x, gy, pos.z);
-    var counts = [Math.max(5, Math.round(Math.min(110, 9 + area * 1.0) * q)), Math.max(3, Math.round(Math.min(34, 4 + area * 0.36) * q)), Math.max(2, Math.round(Math.min(40, 4 + area * 0.3) * q))];
+    if (H) F.grp.rotation.y = H.ry || 0;
+    var counts = H ? [Math.max(6, Math.round(Math.min(34, 8 + area * 0.8) * q)), Math.max(3, Math.round(Math.min(12, 4 + area * 0.26) * q)), Math.max(3, Math.round(Math.min(13, 5 + area * 0.26) * q))]
+      : [Math.max(5, Math.round(Math.min(110, 9 + area * 1.0) * q)), Math.max(3, Math.round(Math.min(34, 4 + area * 0.36) * q)), Math.max(2, Math.round(Math.min(40, 4 + area * 0.3) * q))];
     for (k = 0; k < 3; k++) for (i = 0; i < counts[k]; i++) {
       var m = new THREE.SpriteMaterial({ map: k === 0 ? (i % 2 ? T.glow[(i >> 1) % 2] : T.fire[(i >> 1) % 3]) : k === 1 ? T.glow[i % 2] : T.smoke[i % 3], color: 0xffffff,   /* half the tongues are clean flame, half have the blast's dark folds in them */ transparent: true, opacity: 0, depthWrite: false,
         blending: k === 1 ? THREE.AdditiveBlending : THREE.NormalBlending });
@@ -670,7 +847,8 @@ var FX = (function () {
     }
     var gm = new THREE.MeshBasicMaterial({ map: T.soft, color: 0xff6a1c, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
     F.glow = new THREE.Mesh(flatGeo, gm); F.glow.position.y = 0.05; F.glow.scale.set(R * 1.3, 1, R * 1.3); F.grp.add(F.glow);
-    if (R >= 2.5) {
+    if (opt.bare) F.glow.visible = false;
+    if (R >= 2.5 && !opt.bare) {
       var rm = new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
       F.ring = new THREE.Mesh(ringGeo, rm); F.ring.position.y = 0.07; F.ring.scale.set(R, 1, R); F.grp.add(F.ring);
     }
@@ -691,16 +869,34 @@ var FX = (function () {
     F.glow.material.dispose(); if (F.ring) F.ring.material.dispose();
     F.pts.geometry.dispose(); F.pts.material.dispose();
   }
+  /* v2.20: vehicles burn until something blows them up, so there can be many of them alight at once. One
+     budget, like the wreck smoke: the six nearest burn in full, the next eight with every other sprite, and
+     anything past that — or past 160 m — is remembered and not drawn until you come nearer. */
+  var fireScan = 0;
   function updateFires(dt) {
     if (!fires.length) { if (fireLight && fireLight.intensity !== 0) fireLight.intensity = 0; return; }
     var now = performance.now() * 0.001, near = null, nd = 1e9, i, j;
+    fireScan -= dt;
+    if (fireScan <= 0 && camera) {
+      fireScan = 0.5;
+      var hs = [];
+      for (i = 0; i < fires.length; i++) if (fires[i].hull) { var hx = fires[i].grp.position.x - camera.position.x, hz = fires[i].grp.position.z - camera.position.z; fires[i].d = hx * hx + hz * hz; hs.push(fires[i]); }
+      if (hs.length > 1) hs.sort(function (a, b) { return a.d - b.d; });
+      for (i = 0; i < hs.length; i++) hs[i].lod = hs[i].d > 160 * 160 || i >= 14 ? 2 : i >= 6 ? 1 : 0;
+    }
     for (i = fires.length - 1; i >= 0; i--) {
       var F = fires[i]; F.age += dt;
       var left = F.dur - F.age, burning = left > 0, alive = 0;
       var k = Math.min(1, F.age / 0.35) * (left < 1.3 ? Math.max(0, left / 1.3) : 1);
       F.k = k;
+      if (F.follow) { var fp = F.follow(); if (fp) F.grp.position.set(fp.x, fp.y, fp.z); }   /* v2.22: a body on fire carries it */
+      if (F.hull) {
+        F.grp.visible = F.lod !== 2;
+        if (F.lod === 2) { if (!burning && left < -1.8) { fireFree(F); fires.splice(i, 1); } continue; }
+      }
       for (j = 0; j < F.parts.length; j++) {
         var P = F.parts[j];
+        if (F.lod === 1 && (j & 1)) { if (P.on) { P.on = false; P.s.visible = false; } continue; }
         if (P.wait > 0) { P.wait -= dt; if (burning) alive++; continue; }
         P.age += dt;
         if (!P.on || P.age >= P.ttl) {
@@ -721,8 +917,9 @@ var FX = (function () {
         var o = j * 3; F.eA[j * 2 + 1] += dt;
         if (F.eA[j * 2 + 1] >= F.eA[j * 2]) {
           if (!burning || Math.random() > k) { F.eP[o + 1] = -50; continue; }
-          var ea = Math.random() * 6.2832, er = F.R * 0.85 * Math.sqrt(Math.random());
-          F.eP[o] = Math.cos(ea) * er; F.eP[o + 1] = 0.3 + Math.random() * F.size; F.eP[o + 2] = Math.sin(ea) * er;
+          if (F.hull) { F.eP[o] = rnd(-F.hull.hw, F.hull.hw); F.eP[o + 1] = F.hull.top * rnd(0.4, 1.1); F.eP[o + 2] = rnd(-F.hull.hl, F.hull.hl); }
+          else { var ea = Math.random() * 6.2832, er = F.R * 0.85 * Math.sqrt(Math.random());
+            F.eP[o] = Math.cos(ea) * er; F.eP[o + 1] = 0.3 + Math.random() * F.size; F.eP[o + 2] = Math.sin(ea) * er; }
           F.eV[o] = rnd(-0.7, 0.9); F.eV[o + 1] = rnd(2.2, 5.2); F.eV[o + 2] = rnd(-0.7, 0.9);
           F.eA[j * 2] = rnd(0.8, 1.7); F.eA[j * 2 + 1] = 0;
         }
@@ -821,8 +1018,441 @@ var FX = (function () {
     var d = camera ? camera.position.distanceTo(pos) : 99;
     shake(Math.max(0, 0.7 - d * 0.014));
   }
+  /* ===== v2.20 - A VEHICLE GOING UP (Bot Ops) =====
+     Rahul: "phir woh bhi blast hona chahiye ... uske 50m mei koi player raha
+     toh dead." Something that kills to fifty metres has to LOOK like it does:
+     the largest fireball the game draws, a pressure ring that races out to
+     the full lethal radius (so the reach is something you saw, not something
+     you were told), burning metal thrown high, and fire left on the spot.
+     A bus stand can send ten of these up inside two seconds, so when blasts
+     come in a burst each later one is drawn with fewer billows (blastBusy). */
+  var blastTimes = [];
+  function blastBusy() {
+    var t = performance.now(), n = 0, i;
+    for (i = blastTimes.length - 1; i >= 0; i--) { if (t - blastTimes[i] > 1600) blastTimes.splice(i, 1); else n++; }
+    blastTimes.push(t);
+    return n >= 6 ? 0.35 : n >= 3 ? 0.55 : n >= 1 ? 0.8 : 1;
+  }
+  var shardGeo = null, shardMat = null;
+  function vehicleBlast(pos, lethal, big) {
+    if (!scene || typeof document === 'undefined') return;
+    var busy = blastBusy(), R = 15, T = blastAssets(), gy = groundBelow(pos); if (gy === null) gy = Math.max(0, pos.y - 1);
+    var keep = blastQuality; if (busy < 1) blastQuality = function () { return keep() * busy; };
+    try { explosion(pos, R); } finally { blastQuality = keep; }
+    var q = keep() * busy, i, c = new THREE.Vector3(pos.x, gy + 0.6, pos.z), L = Math.max(20, lethal || 50);
+    /* the pressure ring, all the way out to where it stops killing */
+    var rm = new THREE.MeshBasicMaterial({ color: 0xffe2b0, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    var ring = new THREE.Mesh(ringGeo, rm); ring.userData.sharedGeo = true; ring.position.set(pos.x, gy + 0.12, pos.z); ring.scale.setScalar(1);
+    add(ring, 0.55, function (en, t) { var g2 = 1 - (1 - t) * (1 - t); en.mesh.scale.set(1 + g2 * L, 1, 1 + g2 * L); en.mesh.material.opacity = 0.55 * (1 - t); });
+    var dm = new THREE.MeshBasicMaterial({ color: 0xcdb48a, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide });
+    var ring2 = new THREE.Mesh(ringGeo, dm); ring2.userData.sharedGeo = true; ring2.position.set(pos.x, gy + 0.1, pos.z);
+    /* a bus or a truck goes up twice: the tank, a beat after the first */
+    var again = big && busy >= 0.8, a2x = rnd(-2.6, 2.6), a2z = rnd(-2.6, 2.6);
+    add(ring2, 1.1, function (en, t) { var g3 = 1 - (1 - t) * (1 - t); en.mesh.scale.set(1 + g3 * L * 0.7, 1, 1 + g3 * L * 0.7); en.mesh.material.opacity = 0.32 * (1 - t);
+      if (again && t > 0.24) { again = false; explosion(new THREE.Vector3(pos.x + a2x, pos.y + 0.8, pos.z + a2z), 9, true); shake(0.25); } });
+    /* the pressure wave you can SEE: dust torn off the ground, racing out low in every direction */
+    var w = Math.max(5, Math.round(18 * q));
+    for (i = 0; i < w; i++) {
+      var wa = (i / w) * 6.2832 + rnd(-0.18, 0.18), ws = rnd(46, 66);
+      billow({ tex: T.smoke[i % 3], p: new THREE.Vector3(pos.x + Math.cos(wa) * 2.5, gy + 0.9, pos.z + Math.sin(wa) * 2.5), v: new THREE.Vector3(Math.cos(wa) * ws, rnd(0.2, 1.6), Math.sin(wa) * ws), drag: 1.7, lift: 0.5,
+        s0: 2.2, s1: rnd(6, 8.5), ttl: rnd(1.5, 2.3), delay: 0.03, ramp: RAMP_DUST, floor: gy + 0.9 });
+    }
+    /* burning metal: panels thrown, turning, trailing nothing, landing */
+    if (!shardGeo) { shardGeo = new THREE.BoxGeometry(0.7, 0.05, 0.45); shardMat = new THREE.MeshLambertMaterial({ color: 0x1d1b1a }); }
+    var n = Math.max(4, Math.round(14 * q));
+    for (i = 0; i < n; i++) (function () {
+      var mc = new THREE.Mesh(shardGeo, shardMat); mc.userData.sharedGeo = true; mc.userData.sharedMat = true;
+      var a2 = Math.random() * 6.2832, sp = rnd(4, 15), v = new THREE.Vector3(Math.cos(a2) * sp, rnd(9, 22), Math.sin(a2) * sp), sx = rnd(0.6, 1.7), rx = rnd(-11, 11), rz = rnd(-11, 11), down = false;
+      mc.position.copy(c); mc.scale.setScalar(sx);
+      add(mc, rnd(3.6, 5), function (en, t, dt) {
+        if (down) { if (t > 0.88) en.mesh.scale.setScalar(sx * Math.max(0.01, (1 - t) / 0.12)); return; }
+        v.y -= 16 * dt; en.mesh.position.addScaledVector(v, dt); en.mesh.rotation.x += rx * dt; en.mesh.rotation.z += rz * dt;
+        if (en.mesh.position.y < gy + 0.05 && v.y < 0) { en.mesh.position.y = gy + 0.05; en.mesh.rotation.x = 0; en.mesh.rotation.z = 0; down = true; }
+      });
+    })();
+    /* fuel thrown out along the ground, burning */
+    var m = Math.max(3, Math.round(9 * q));
+    for (i = 0; i < m; i++) {
+      var a = (i / m) * 6.2832 + rnd(-0.3, 0.3);
+      billow({ tex: T.fire[i % 3], p: c.clone(), v: new THREE.Vector3(Math.cos(a) * rnd(14, 26), rnd(2, 7), Math.sin(a) * rnd(14, 26)), drag: 2.6, lift: 1.2,
+        s0: 1.6, s1: rnd(3.4, 5), ttl: rnd(0.9, 1.5), ramp: RAMP_BODY, floor: gy + 0.5 });
+    }
+    var d = camera ? camera.position.distanceTo(pos) : 99;
+    shake(Math.max(0, 0.9 - d * 0.011));
+    if (d < L) glowAmt = Math.max(glowAmt, 0.7 * (1 - d / L) + 0.15);
+  }
+  /* ===== v2.20 - SMOKE THAT DOES NOT STOP =====
+     Rahul: "dhuaa nikalte rehna chahiye pure match mei." A wreck smokes until
+     the match is over. There can be a hundred and seventy wrecks; there is one
+     budget: the ten nearest the camera each own seven billows and re-use them,
+     the rest are remembered and cost nothing until you walk toward them. */
+  var smokers = [], smokeScan = 0, RAMP_WRECK = [[0, 0.16, 0.13, 0.11, 0], [0.12, 0.10, 0.09, 0.09, 0.62], [0.55, 0.13, 0.12, 0.12, 0.44], [1, 0.2, 0.2, 0.21, 0]];
+  function smoker(pos, size) {
+    var S = { x: pos.x, y: pos.y, z: pos.z, size: size || 1.2, parts: null, d: 1e9 };
+    smokers.push(S);
+    smokeScan = 0;
+    return S;
+  }
+  function smokerWake(S) {
+    var T = blastAssets(); S.parts = [];
+    for (var i = 0; i < 7; i++) {
+      var m = new THREE.SpriteMaterial({ map: T.smoke[i % 3], color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, rotation: Math.random() * 6.2832 });
+      var sp = new THREE.Sprite(m); sp.visible = false; scene.add(sp);
+      S.parts.push({ s: sp, m: m, age: -i * 1.0, ttl: 6.6 + Math.random() * 0.8, vx: 0, vz: 0, vy: 0, spin: rnd(-0.3, 0.3) });
+    }
+  }
+  function smokerSleep(S) { if (!S.parts) return; for (var i = 0; i < S.parts.length; i++) { if (S.parts[i].s.parent) S.parts[i].s.parent.remove(S.parts[i].s); S.parts[i].m.dispose(); } S.parts = null; }
+  /* the world was rebuilt under a match in progress (the black-screen rescue): the fires and smoke that belong to
+     vehicles go, and Vehicles puts back the ones the match still has */
+  function hullFxReset() { for (var i = fires.length - 1; i >= 0; i--) if (fires[i].hull) { fireFree(fires[i]); fires.splice(i, 1); } smokersReset(); }
+  function smokersReset() { for (var i = 0; i < smokers.length; i++) smokerSleep(smokers[i]); smokers.length = 0; }
+  function updateSmokers(dt) {
+    if (!smokers.length || !camera || !scene) return;
+    var i, j;
+    smokeScan -= dt;
+    if (smokeScan <= 0) {
+      smokeScan = 0.6;
+      for (i = 0; i < smokers.length; i++) { var dx = smokers[i].x - camera.position.x, dz = smokers[i].z - camera.position.z; smokers[i].d = dx * dx + dz * dz; }
+      var order = smokers.slice().sort(function (a, b) { return a.d - b.d; });
+      for (i = 0; i < order.length; i++) {
+        var want = i < 10 && order[i].d < 170 * 170;
+        if (want && !order[i].parts) smokerWake(order[i]); else if (!want && order[i].parts) smokerSleep(order[i]);
+      }
+    }
+    for (i = 0; i < smokers.length; i++) {
+      var S = smokers[i]; if (!S.parts) continue;
+      for (j = 0; j < S.parts.length; j++) {
+        var P = S.parts[j]; P.age += dt;
+        if (P.age < 0) continue;
+        if (P.age >= P.ttl || !P.s.visible) {
+          if (P.age >= P.ttl) P.age = 0;
+          P.s.visible = true; P.s.position.set(S.x + rnd(-0.4, 0.4) * S.size, S.y, S.z + rnd(-0.4, 0.4) * S.size);
+          P.vx = 0.6 + rnd(-0.25, 0.25); P.vz = 0.3 + rnd(-0.25, 0.25); P.vy = rnd(2.0, 2.9);
+        }
+        var t = P.age / P.ttl;
+        P.s.position.x += P.vx * dt; P.s.position.y += P.vy * dt; P.s.position.z += P.vz * dt;
+        P.s.scale.setScalar(S.size * (1.4 + t * 4.4));
+        applyRamp(RAMP_WRECK, t, P.m);
+        P.m.rotation += P.spin * dt;
+      }
+    }
+  }
   /* ===== FIRE ZONES ===== ground the SERVER has set on fire: a flamethrower's kill (20 m, v1.0b) or a
      molotov (v2.19: its fire is the server's too). One handle per zone so fireZoneEnd can put it out. */
+  /* ===== v2.22 - THE FLAMETHROWER =====
+     Rahul: "Ek flamethrower gun ... jo basically flame throw kare ... ekdum solid gun animation hona chahiye ...
+     yeh gun use karne ka ekdum fun hona chahiye, ekdum solid animation and motion graphics hona chahiye."
+     Until now the flamethrower drew two tracers and a puff. Now it throws FIRE:
+       a JET     a stream of burning fuel from the nozzle to as far as it reaches (30 m, or the first wall): white-
+                 hot and pencil-thin where it leaves, yellow, then rolling orange as it slows and spreads, dark
+                 red where it dies, black smoke off the far end. Each lick keeps the path it was thrown on, so
+                 sweep the gun and the stream bends behind it like a hose's.
+       it LANDS  where it meets a wall or the ground it splashes and climbs, and leaves something burning
+       LIGHT     the street is lit by it
+       a BODY    in it burns (aflame): flames that go where they go, for everybody to see
+     One pooled set of sprites per jet (the player's, and one for anybody else firing one); nothing is made per
+     frame. What it hits and what that costs them is the weapon's and the server's — this is the picture. */
+  var jets = {}, jetLight = null, jetFires = [], jetBeamGeo = null, jetBeamTex = null;
+  /* (drawn additive and piled deep, so each lick is well under full strength: the stream is orange with a white heart, not a white bar) */
+  var RAMP_JET = [[0, 1.0, 0.86, 0.5, 0], [0.05, 1.0, 0.78, 0.36, 0.56], [0.24, 1.0, 0.56, 0.14, 0.64], [0.55, 1.0, 0.36, 0.06, 0.66], [0.82, 0.72, 0.16, 0.03, 0.45], [1, 0.3, 0.07, 0.02, 0]];
+  var RAMP_JSMOKE = [[0, 0.1, 0.09, 0.08, 0], [0.5, 0.12, 0.1, 0.09, 0], [0.68, 0.14, 0.12, 0.11, 0.5], [1, 0.2, 0.19, 0.18, 0]];
+  function jetMake(key, local) {
+    var T = blastAssets(), q = blastQuality(), nF = Math.max(30, Math.round((local ? 104 : 84) * q)), nS = Math.max(4, Math.round((local ? 16 : 12) * q)), J, i;
+    J = { key: key, local: !!local, parts: [], o: new THREE.Vector3(), d: new THREE.Vector3(0, 0, -1), reach: 30, stop: 30, until: 0, acc: 0, rate: nF / 0.8, idle: 0, next: 0, fireAt: 0, alive: 0, beam: null, flare: null };
+    /* the core of it: a tongue of fire from the nozzle, two planes crossed along the jet (what holds the stream
+       together between the licks), and the glare at the nozzle itself */
+    if (!jetBeamGeo) {
+      jetBeamGeo = new THREE.BufferGeometry();
+      var bp = [], bu = [], bi = [], pl;
+      for (pl = 0; pl < 2; pl++) {
+        var ax = pl === 0 ? 1 : 0, ay = pl === 0 ? 0 : 1, b0 = bp.length / 3;
+        bp.push(-0.07 * ax, -0.07 * ay, 0, 0.07 * ax, 0.07 * ay, 0, 0.5 * ax, 0.5 * ay, -1, -0.5 * ax, -0.5 * ay, -1);
+        bu.push(0, 0, 0, 1, 1, 1, 1, 0); bi.push(b0, b0 + 1, b0 + 2, b0, b0 + 2, b0 + 3);
+      }
+      jetBeamGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bp), 3));
+      jetBeamGeo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(bu), 2));
+      jetBeamGeo.setIndex(bi);
+      var bc = document.createElement('canvas'); bc.width = 256; bc.height = 64;
+      var bg = bc.getContext('2d'), gr = bg.createLinearGradient(0, 0, 256, 0);
+      gr.addColorStop(0, 'rgba(255,244,200,0.92)'); gr.addColorStop(0.15, 'rgba(255,205,95,0.85)'); gr.addColorStop(0.5, 'rgba(255,130,28,0.6)'); gr.addColorStop(0.82, 'rgba(255,75,8,0.25)'); gr.addColorStop(1, 'rgba(255,50,0,0)');
+      bg.fillStyle = gr; bg.fillRect(0, 0, 256, 64);
+      var br = blastRng(7);
+      bg.globalCompositeOperation = 'lighter';
+      for (i = 0; i < 26; i++) { bg.fillStyle = 'rgba(255,240,170,' + (0.05 + br() * 0.12) + ')'; bg.fillRect(br() * 200, 20 + br() * 24, 30 + br() * 90, 1 + br() * 3); }
+      bg.globalCompositeOperation = 'destination-in';
+      var gv = bg.createLinearGradient(0, 0, 0, 64); gv.addColorStop(0, 'rgba(0,0,0,0)'); gv.addColorStop(0.25, 'rgba(0,0,0,0.45)'); gv.addColorStop(0.5, 'rgba(0,0,0,1)'); gv.addColorStop(0.75, 'rgba(0,0,0,0.45)'); gv.addColorStop(1, 'rgba(0,0,0,0)');
+      bg.fillStyle = gv; bg.fillRect(0, 0, 256, 64);
+      jetBeamTex = new THREE.CanvasTexture(bc);
+    }
+    J.beam = new THREE.Mesh(jetBeamGeo, new THREE.MeshBasicMaterial({ map: jetBeamTex, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    J.beam.visible = false; J.beam.renderOrder = 3; J.beam.frustumCulled = false; scene.add(J.beam);
+    J.flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.glow[0], color: 0xffd27a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    J.flare.visible = false; J.flare.renderOrder = 5; scene.add(J.flare);
+    for (i = 0; i < nF + nS; i++) {
+      var smoke = i >= nF, m = new THREE.SpriteMaterial({ map: smoke ? T.smoke[i % 3] : (i % 4 === 0 ? T.glow[i % 2] : T.fire[i % 3]), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+        blending: smoke ? THREE.NormalBlending : THREE.AdditiveBlending, rotation: Math.random() * 6.2832 });
+      var sp = new THREE.Sprite(m); sp.visible = false; sp.renderOrder = smoke ? 2 : 4; scene.add(sp);
+      J.parts.push({ s: sp, m: m, smoke: smoke, on: false, age: 0, ttl: 1, ox: 0, oy: 0, oz: 0, dx: 0, dy: 0, dz: 0, lx: 0, ly: 0, lz: 0, L: 30, wall: false, s0: 0.2, s1: 2, spin: 0, rise: 0 });
+    }
+    return J;
+  }
+  function jetFree(J) {
+    for (var i = 0; i < J.parts.length; i++) { scene.remove(J.parts[i].s); J.parts[i].m.dispose(); }
+    if (J.beam) { scene.remove(J.beam); J.beam.material.dispose(); }
+    if (J.flare) { scene.remove(J.flare); J.flare.material.dispose(); }
+  }
+  /* Keep `key`'s jet burning from `origin` along `dir` for the next moment. `stop` is how far it gets (a wall), `reach` how far it could. */
+  function flameJet(key, origin, dir, reach, stop, local) {
+    if (!scene || typeof document === 'undefined' || !origin || !dir) return;
+    var J = jets[key] || (jets[key] = jetMake(key, local));
+    J.o.copy(origin); J.d.copy(dir).normalize(); J.reach = reach || 30; J.stop = Math.min(J.reach, stop > 0 ? stop : J.reach);
+    J.until = fxClock + (local ? 0.13 : 0.2); J.idle = 0;
+  }
+  var _jp = new THREE.Vector3(), _ja = new THREE.Vector3(), _jb = new THREE.Vector3();
+  function jetSpawn(J, P) {
+    var wall = J.stop < J.reach - 0.5, L = wall ? J.stop * (0.94 + Math.random() * 0.08) : J.reach * (0.8 + Math.random() * 0.22), k = L / 30;
+    /* two directions square to the jet, to scatter across it */
+    _ja.set(-J.d.z, 0, J.d.x); if (_ja.lengthSq() < 1e-4) _ja.set(1, 0, 0); _ja.normalize(); _jb.crossVectors(J.d, _ja).normalize();
+    var a = Math.random() * 6.2832, r = Math.sqrt(Math.random()) * 0.075 * (P.smoke ? 1.5 : 1);                  // ~4 degrees of spread
+    P.on = true; P.age = 0; P.s.visible = true; P.wall = wall; P.L = L;
+    P.ox = J.o.x; P.oy = J.o.y; P.oz = J.o.z; P.dx = J.d.x; P.dy = J.d.y; P.dz = J.d.z;
+    P.lx = (_ja.x * Math.cos(a) + _jb.x * Math.sin(a)) * r; P.ly = (_ja.y * Math.cos(a) + _jb.y * Math.sin(a)) * r; P.lz = (_ja.z * Math.cos(a) + _jb.z * Math.sin(a)) * r;
+    if (P.smoke) { P.ttl = (0.9 + 1.0 * k) * (0.9 + Math.random() * 0.3); P.s0 = 0.5; P.s1 = (2.4 + Math.random() * 1.4) * (0.5 + k * 0.6); P.rise = 2.2 + Math.random() * 1.4; }
+    else { P.ttl = (0.34 + 0.66 * k) * (0.88 + Math.random() * 0.27); P.s0 = 0.2 + Math.random() * 0.1; P.s1 = (1.7 + Math.random() * 1.4) * (0.35 + k * 0.75); P.rise = 0.5 + Math.random() * 1.1; }
+    P.spin = (Math.random() - 0.5) * 3;
+  }
+  function updateJets(dt) {
+    var key, J, P, i, any = false, nearest = null, nd = 1e9;
+    for (key in jets) {
+      J = jets[key]; any = true;
+      var on = fxClock < J.until;
+      if (on) {
+        J.acc += J.rate * dt;
+        var n = Math.min(26, J.acc | 0); J.acc -= n;
+        for (i = 0; i < J.parts.length && n > 0; i++) {
+          P = J.parts[(J.next + i) % J.parts.length];
+          /* each lick is thrown at its own moment inside this frame: on a slow frame they are strung along the jet, not bunched */
+          if (!P.on && (!P.smoke || Math.random() < 0.5)) { jetSpawn(J, P); P.age = -Math.random() * dt; n--; }
+        }
+        J.next = (J.next + 7) % J.parts.length;
+        if (camera) { var cd = camera.position.distanceToSquared(J.o); if (cd < nd) { nd = cd; nearest = J; } }
+        /* where it lands, something is left burning (a few at a time, for the whole game) */
+        if (J.stop < J.reach - 0.5 && fxClock >= J.fireAt) {
+          J.fireAt = fxClock + 0.28;
+          for (i = jetFires.length - 1; i >= 0; i--) if (fires.indexOf(jetFires[i]) < 0) jetFires.splice(i, 1);
+          if (jetFires.length < 6) { _jp.copy(J.o).addScaledVector(J.d, Math.max(0.5, J.stop - 0.35)); var jf = fire(_jp, 1.2 + Math.random() * 0.6, 2.4 + Math.random() * 1.4, { bare: true }); if (jf) jetFires.push(jf); }
+        }
+      } else J.idle += dt;
+      J.alive = 0;
+      /* looking up the barrel: a hundred licks of fire end-on add up to a white screen. Whoever the jet is ON sees it
+         thinner — they are burning, and can still see who is doing it */
+      var eyeK = 1;
+      if (!J.local && camera) {
+        var ex = camera.position.x - J.o.x, ey = camera.position.y - J.o.y, ez = camera.position.z - J.o.z, et = ex * J.d.x + ey * J.d.y + ez * J.d.z;
+        if (et > 0 && et < J.reach + 2) { var ep = Math.sqrt(Math.max(0, ex * ex + ey * ey + ez * ez - et * et)); if (ep < (0.4 + et * 0.16) * 1.6) eyeK = 0.36; }
+      }
+      for (i = 0; i < J.parts.length; i++) {
+        P = J.parts[i]; if (!P.on) continue;
+        P.age += dt;
+        var u = P.age / P.ttl;
+        if (u >= 1) { P.on = false; P.s.visible = false; continue; }
+        J.alive++;
+        if (u < 0) u = 0;
+        /* out fast, slowing: 1 - (1 - u)^1.5.  At a wall the last of it spreads over the wall and climbs. */
+        var e = 1 - Math.pow(1 - u, 1.5), sdist = P.L * e, sp = sdist * (P.wall && u > 0.7 ? 1 + (u - 0.7) * 5 : 1);
+        var lift = P.rise * u * u * (P.wall ? 1.6 : 1) * (P.L / 30 + 0.25);
+        P.s.position.set(P.ox + P.dx * sdist + P.lx * sp, P.oy + P.dy * sdist + P.ly * sp + lift, P.oz + P.dz * sdist + P.lz * sp);
+        var sz = P.s0 + (P.s1 - P.s0) * Math.pow(u, 0.7);
+        P.s.scale.set(sz, sz, 1);
+        P.m.rotation += P.spin * dt;
+        applyRamp(P.smoke ? RAMP_JSMOKE : RAMP_JET, u, P.m);
+        /* somebody else's fire in my face: I am burning, not blind — what is within arm's reach of the eye thins out */
+        if (!J.local && camera) { var nc = camera.position.distanceToSquared(P.s.position); if (nc < 12.25) P.m.opacity *= Math.max(0.1, nc / 12.25); if (eyeK < 1) P.m.opacity *= eyeK; }
+      }
+      /* the tongue and the glare */
+      if (J.beam) {
+        var want = on ? 0.72 : 0, bo = (J.bo || 0) + (want - (J.bo || 0)) * Math.min(1, dt * 16), bk = 1;
+        J.bo = bo; J.beam.visible = bo > 0.02; J.flare.visible = bo > 0.02;
+        if (bo > 0.02) {
+          var bl = Math.min(J.stop, J.reach * 0.6) * (0.9 + Math.random() * 0.16), bw = (0.8 + bl * 0.075) * (0.85 + Math.random() * 0.3);
+          if (!J.local && camera) {                                   // the tongue of a jet pointed at me is not a wall of white
+            var ct = Math.max(0, Math.min(bl, (camera.position.x - J.o.x) * J.d.x + (camera.position.y - J.o.y) * J.d.y + (camera.position.z - J.o.z) * J.d.z));
+            _jp.copy(J.o).addScaledVector(J.d, ct); bk = Math.max(0.12, Math.min(1, camera.position.distanceTo(_jp) / 2.6));
+          }
+          J.beam.material.opacity = bo * bk;
+          J.beam.position.copy(J.o); _jp.copy(J.o).add(J.d); J.beam.lookAt(_jp); J.beam.rotateY(Math.PI); J.beam.rotateZ(Math.random() * 6.2832);
+          J.beam.scale.set(bw, bw, bl);
+          J.flare.position.copy(J.o).addScaledVector(J.d, 0.18); var fs = (J.local ? 0.34 : 0.7) * (0.8 + Math.random() * 0.45); J.flare.scale.set(fs, fs, 1); J.flare.material.opacity = bo * 0.95 * bk;
+        }
+      }
+      if (!on && J.alive === 0 && J.idle > 2.5) { jetFree(J); delete jets[key]; }
+    }
+    if (!any && !jetLight) return;
+    if (nearest && scene) {
+      if (!jetLight) { jetLight = new THREE.PointLight(0xff8a2a, 0, 30, 1.6); scene.add(jetLight); }
+      var ld = Math.min(6, nearest.stop * 0.5);
+      jetLight.position.set(nearest.o.x + nearest.d.x * ld, nearest.o.y + nearest.d.y * ld + 0.4, nearest.o.z + nearest.d.z * ld);
+      jetLight.intensity = 1.5 + Math.random() * 0.9;
+      if (nearest.local) glowAmt = Math.max(glowAmt, 0.1);
+    } else if (jetLight && jetLight.intensity !== 0) jetLight.intensity = 0;
+  }
+  function jetsReset() { for (var k in jets) { jetFree(jets[k]); delete jets[k]; } jetFires.length = 0; if (jetLight) jetLight.intensity = 0; aflameBy = {}; }
+  /* somebody is burning: flames that follow `where()` (their feet) for `sec` */
+  var aflameBy = {};
+  function aflame(where, sec, key, mine) {
+    if (typeof where !== 'function') return null;
+    var p = where(); if (!p) return null;
+    var s = Math.max(0.4, sec || 1.4), old = key ? aflameBy[key] : null;
+    /* still burning from the last shot: the same flames burn on (a second of the stream is not three fires on one body) */
+    if (old && fires.indexOf(old) >= 0 && old.age < old.dur - 0.1) { old.dur = Math.max(old.dur, old.age + s); old.follow = where; return old; }
+    /* my own body: the flames lick up from below the eye (I can still see who is doing it) */
+    var F = fire(new THREE.Vector3(p.x, p.y, p.z), 0.6, s, { bare: true, k: mine ? 0.32 : 0.55, hull: { hw: 0.26, hl: 0.26, top: mine ? 0.85 : 1.75, ry: 0 } });
+    if (F) { F.follow = where; if (key) aflameBy[key] = F; }
+    return F;
+  }
+
+  /* ===== v2.21 - A BUILDING COMES DOWN (Bot Ops, Urban Small) =====
+     Rahul: "Buildings and all bhi 3-5 blast lene ke baad gir jana chahiye pura animation ke saath pura blast aur
+     debrey pura map mei aa jana chahuye." And: "animation solid hona chahiye."
+     World.collapse has already taken the building out of the map and put its mound in; `info` is what it was.
+     What is drawn, in the order you see it:
+       0.0 s   charges go off round its base, one after another — fireballs, the ground lit, the camera thrown
+       0.2 s   it DROPS: its own walls, floors and roof (the biggest of its real pieces, in their own materials)
+               fall together into the ground, leaning as they go, the way a demolished building sits down
+               into itself
+       0.3 s   dust: rolled out along the ground from its walls in waves, and a column up the middle
+       0.2 s   pieces thrown clear on real arcs, across the street and onto the roofs around — they land, and
+               they STAY for the rest of the match
+       0.5 s   the mound comes up out of the dust as the pieces go into it
+       2.6 s   it settles: a last roll of dust, fires on the rubble, smoke that does not stop
+     Nothing here decides anything: who died is the server's. */
+  var RAMP_FALL = [[0, 0.56, 0.51, 0.45, 0], [0.08, 0.52, 0.47, 0.41, 0.8], [0.55, 0.44, 0.41, 0.37, 0.55], [1, 0.38, 0.36, 0.33, 0]];
+  var bitGeo = null;
+  function structHit(pos, n, of) {
+    if (!scene || typeof document === 'undefined' || !pos) return;
+    var T = blastAssets(), q = blastQuality(), c = new THREE.Vector3(pos[0], Math.max(0.6, pos[1]), pos[2]), i, k = Math.max(0.5, (n || 1) / (of || 3));
+    for (i = 0; i < Math.max(3, Math.round(8 * q)); i++) {
+      var a = Math.random() * 6.2832;
+      billow({ tex: T.smoke[i % 3], p: c.clone().add(new THREE.Vector3(rnd(-1.5, 1.5), rnd(0, 3) * k, rnd(-1.5, 1.5))), v: new THREE.Vector3(Math.cos(a) * rnd(1, 4), rnd(0.5, 3), Math.sin(a) * rnd(1, 4)), drag: 1.6, lift: 0.4,
+        s0: 1.2, s1: rnd(3, 5) * (0.7 + k * 0.5), ttl: rnd(1.8, 3), delay: i * 0.03, ramp: RAMP_FALL });
+    }
+    if (!bitGeo) bitGeo = new THREE.BoxGeometry(0.34, 0.2, 0.28);
+    var mat = (typeof World !== 'undefined' && World.rubbleMaterials) ? World.rubbleMaterials().plain : null; if (!mat) return;
+    for (i = 0; i < Math.max(4, Math.round(12 * q * k)); i++) (function () {
+      var mc = new THREE.Mesh(bitGeo, mat); mc.userData.sharedGeo = true; mc.userData.sharedMat = true;
+      var a2 = Math.random() * 6.2832, v = new THREE.Vector3(Math.cos(a2) * rnd(0.5, 4), rnd(1, 6), Math.sin(a2) * rnd(0.5, 4)), sx = rnd(0.5, 1.6), rx = rnd(-8, 8), rz = rnd(-8, 8), down = false;
+      mc.position.set(c.x + rnd(-1.2, 1.2), c.y + rnd(0.5, 4) * k, c.z + rnd(-1.2, 1.2)); mc.scale.setScalar(sx);
+      add(mc, rnd(2.4, 3.4), function (en, t, dt) {
+        if (down) { if (t > 0.85) en.mesh.scale.setScalar(sx * Math.max(0.01, (1 - t) / 0.15)); return; }
+        v.y -= 15 * dt; en.mesh.position.addScaledVector(v, dt); en.mesh.rotation.x += rx * dt; en.mesh.rotation.z += rz * dt;
+        if (en.mesh.position.y < 0.08 && v.y < 0) { en.mesh.position.y = 0.08; down = true; }
+      });
+    })();
+    var d = camera ? camera.position.distanceTo(c) : 99;
+    shake(Math.max(0, 0.22 - d * 0.004));
+  }
+  function collapse(info) {
+    if (!scene || typeof document === 'undefined' || !info) return;
+    var T = blastAssets(), q = blastQuality(), b = info.box, w = b[3] - b[0], dp = b[5] - b[2], top = Math.max(3, info.top), i;
+    var cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2, big = Math.max(w, dp), dcam = camera ? Math.hypot(camera.position.x - cx, camera.position.z - cz) : 99;
+    var near = function (x) { return Math.max(0, x * (1 - Math.max(0, dcam - big / 2) / 150)); };
+    /* a point on its base, the k-th of n round the walls */
+    var rim = function (k, n, out) {
+      var per = 2 * (w + dp), u = ((k + 0.5) / n) * per, x, z;
+      if (u < w) { x = b[0] + u; z = b[2] - out; } else if (u < w + dp) { x = b[3] + out; z = b[2] + (u - w); }
+      else if (u < 2 * w + dp) { x = b[3] - (u - w - dp); z = b[5] + out; } else { x = b[0] - out; z = b[5] - (u - 2 * w - dp); }
+      return new THREE.Vector3(x, 0, z);
+    };
+    /* ---- the mound comes up as the building goes into it ---- */
+    var mound = info.mound; if (mound) mound.scale.y = 0.03;
+    /* ---- its own pieces, falling ---- */
+    /* (all of them that are worth drawing: a wall with windows in it is many boxes, and a building drawn from only
+       its largest is floors with no walls) */
+    var P = info.pieces || [], nP = Math.min(P.length, Math.max(24, Math.round(170 * q))), fall = [];
+    for (i = 0; i < nP; i++) {
+      var pc = P[i]; if (pc.w * pc.h * pc.d < 0.05) break;
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(pc.w, pc.h, pc.d), pc.mat); mesh.userData.sharedMat = true;
+      mesh.position.set(pc.x, pc.y, pc.z); mesh.castShadow = true;
+      var ox = pc.x - cx, oz = pc.z - cz, ol = Math.hypot(ox, oz) || 1;
+      fall.push({ m: mesh, y0: pc.y, h: pc.h, t0: 0.2 + rnd(0, 0.16) + (pc.y / top) * 0.1, vy: 0, dx: ox / ol * rnd(0, 1.1), dz: oz / ol * rnd(0, 1.1),
+        rx: rnd(-0.14, 0.14) * (pc.h > pc.w && pc.h > pc.d ? 1.6 : 0.7), rz: rnd(-0.14, 0.14) * (pc.h > pc.w && pc.h > pc.d ? 1.6 : 0.7), gone: false });
+      scene.add(mesh);
+    }
+    /* ---- the pieces thrown clear: one instanced mesh, kept ---- */
+    var nD = Math.max(14, Math.round(Math.min(90, 26 + info.area * 0.16) * q)), D = (typeof World !== 'undefined' && World.debrisFor) ? World.debrisFor(info.id, nD) : [], deb = null, fly = [];
+    if (D.length && typeof THREE.InstancedMesh === 'function' && World.rubbleMaterials) {
+      deb = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.55, 0.8), World.rubbleMaterials().plain, D.length);
+      deb.castShadow = true; deb.receiveShadow = true; deb.frustumCulled = false;
+      var col = new THREE.Color();
+      for (i = 0; i < D.length; i++) {
+        var e = D[i], sx0 = cx + rnd(-w, w) * 0.35, sz0 = cz + rnd(-dp, dp) * 0.35, sy0 = rnd(0.3, 0.9) * top, tf = 0.9 + Math.hypot(e[0] - sx0, e[2] - sz0) * 0.034 + rnd(0, 0.3), g = 15;
+        fly.push({ x0: sx0, y0: sy0, z0: sz0, x1: e[0], y1: e[1] + e[3] * 0.22, z1: e[2], tf: tf, vy: (e[1] + e[3] * 0.22 - sy0 + 0.5 * g * tf * tf) / tf, g: g, s: e[3], ry: e[4], sp: rnd(-7, 7), sp2: rnd(-7, 7), t0: 0.12 + rnd(0, 0.35), done: false });
+        var kk = rnd(0.62, 1); deb.setColorAt(i, col.setRGB(kk, kk * 0.98, kk * 0.94));
+      }
+      World.addDeco(deb);
+    }
+    var mtx = new THREE.Matrix4(), qt = new THREE.Quaternion(), eu = new THREE.Euler(), v3 = new THREE.Vector3(), sc3 = new THREE.Vector3();
+    var place = function (i, F, a) {                                              // a: seconds since it was thrown
+      var u = Math.min(1, a / F.tf), tt = u * F.tf, landed = u >= 1;
+      v3.set(F.x0 + (F.x1 - F.x0) * u, landed ? F.y1 : F.y0 + F.vy * tt - 0.5 * F.g * tt * tt, F.z0 + (F.z1 - F.z0) * u);
+      eu.set(landed ? 0 : F.sp * tt, F.ry + (landed ? 0 : F.sp2 * tt * 0.5), landed ? 0 : F.sp2 * tt);
+      mtx.compose(v3, qt.setFromEuler(eu), sc3.set(F.s, F.s, F.s)); deb.setMatrixAt(i, mtx);
+    };
+    if (deb) { for (i = 0; i < fly.length; i++) { mtx.makeScale(0, 0, 0); deb.setMatrixAt(i, mtx); } deb.instanceMatrix.needsUpdate = true; }
+    /* ---- dust ---- */
+    var wave = function (delay, n, speed, size, out) {
+      for (var k = 0; k < n; k++) {
+        var p = rim(k + Math.random() * 0.6, n, out), dir = new THREE.Vector3(p.x - cx, 0, p.z - cz).normalize();
+        billow({ tex: T.smoke[k % 3], p: new THREE.Vector3(p.x, rnd(0.8, 2.2), p.z), v: new THREE.Vector3(dir.x * speed * rnd(0.7, 1.2), rnd(0.2, 1.6), dir.z * speed * rnd(0.7, 1.2)), drag: 0.9, lift: 0.35,
+          s0: size * 0.45, s1: size * rnd(0.9, 1.25), ttl: rnd(4.6, 7), delay: delay + rnd(0, 0.18), ramp: RAMP_FALL, floor: 1.0 });
+      }
+    };
+    var sz = Math.max(6, Math.min(13, 4 + big * 0.28)), nW = Math.max(5, Math.round(Math.min(16, 6 + (w + dp) * 0.22) * q));
+    wave(0.28, nW, 9, sz, 0); wave(0.7, nW, 12, sz * 1.1, 1); wave(1.2, nW, 9, sz * 1.2, 2); wave(2.5, Math.max(4, Math.round(nW * 0.7)), 5, sz * 1.25, 1);
+    /* the column: it goes up about as high as the building stood */
+    var rise = Math.max(5, Math.min(16, top * 1.1));
+    for (i = 0; i < Math.max(5, Math.round(16 * q)); i++) {
+      billow({ tex: T.smoke[i % 3], p: new THREE.Vector3(cx + rnd(-w, w) * 0.32, rnd(1, top * 0.6), cz + rnd(-dp, dp) * 0.32), v: new THREE.Vector3(rnd(-1.2, 1.8), rise * rnd(0.55, 1.05), rnd(-1.2, 1.5)), drag: 0.75, lift: 0.5,
+        s0: sz * 0.55, s1: sz * rnd(1.1, 1.6), ttl: rnd(5.5, 8.5), delay: 0.3 + i * 0.1, ramp: RAMP_FALL, floor: 1.2 });
+    }
+    /* ---- the director: one clock, the things that happen on it ---- */
+    var nCh = Math.max(3, Math.min(6, info.need + 1)), fired = 0, settled = false, landed = false, crump = false, rumble = 0, DUR = 7.5;
+    var clock = new THREE.Object3D();
+    add(clock, DUR, function (en, t, dt) {
+      var s = t * DUR, k, F;
+      while (fired < nCh && s >= fired * 0.085) {
+        var cp = rim(fired * 1.7, nCh, 0.6); cp.y = 1.1;
+        explosion(cp, fired === 0 ? 11 : 8.5, true);
+        if (fired % 2 === 0 && typeof AudioSys !== 'undefined' && AudioSys.explosion) AudioSys.explosion(cp, true);
+        fired++;
+      }
+      if (s < 2.4) { rumble -= dt; if (rumble <= 0) { rumble = 0.09; shake(near(0.16)); } }
+      /* the floors meeting the ground: one more, in the middle of it */
+      if (!crump && s >= 0.95) { crump = true; explosion(new THREE.Vector3(cx, Math.min(4, top * 0.3), cz), Math.max(9, Math.min(14, big * 0.5)), true); shake(near(0.4)); if (typeof AudioSys !== 'undefined' && AudioSys.explosion) AudioSys.explosion(new THREE.Vector3(cx, 2, cz), true); }
+      for (k = 0; k < fall.length; k++) {
+        F = fall[k]; if (F.gone || s < F.t0) continue;
+        F.vy += 11.5 * dt; F.m.position.y -= F.vy * dt; F.m.position.x += F.dx * dt; F.m.position.z += F.dz * dt;
+        F.m.rotation.x += F.rx * dt * (1 + F.vy * 0.25); F.m.rotation.z += F.rz * dt * (1 + F.vy * 0.25);
+        if (F.m.position.y + F.h / 2 < -0.3 || s > 3.6) { F.gone = true; scene.remove(F.m); F.m.geometry.dispose(); }
+      }
+      if (mound) mound.scale.y = s < 0.5 ? 0.03 : s >= 2.4 ? 1 : 0.03 + 0.97 * Math.pow((s - 0.5) / 1.9, 1.4);
+      if (deb && !landed) {
+        /* (past 5 s whatever is still in the air is put down: nothing is left hanging if a frame was long) */
+        var moving = false, late = s >= 5;
+        for (k = 0; k < fly.length; k++) { F = fly[k]; if (F.done || (s < F.t0 && !late)) continue; var a = late ? 1e3 : s - F.t0; place(k, F, a); if (a >= F.tf) F.done = true; moving = true; }
+        if (moving) deb.instanceMatrix.needsUpdate = true;
+        if (late) landed = true;
+      }
+      if (!settled && s >= 2.6) {
+        settled = true; shake(near(0.3));
+        if (mound) mound.scale.y = 1;
+        var nf = Math.max(1, Math.min(3, Math.round(info.area / 160)));
+        for (k = 0; k < nf; k++) fire(new THREE.Vector3(cx + rnd(-w, w) * 0.3, (info.moundTop || 1) * 0.6, cz + rnd(-dp, dp) * 0.3), rnd(1.8, 2.8), rnd(16, 28), { bare: true });
+      }
+    });
+    shake(near(0.75));
+    if (dcam < 120) glowAmt = Math.max(glowAmt, 0.35 * (1 - dcam / 120) + 0.1);
+  }
   function fireZone(d) {
     if (!d || !d.p || fireZones[d.id]) return;
     var c = new THREE.Vector3(d.p[0], d.p[1], d.p[2]);
@@ -841,9 +1471,11 @@ var FX = (function () {
   function fireZonesReset() {
     for (var i = 0; i < fires.length; i++) fireFree(fires[i]);
     fires.length = 0; fireZones = {};
+    smokersReset(); blastTimes.length = 0;   /* v2.20: and every wreck stops smoking */
+    jetsReset(); later.length = 0;           /* v2.22: no flame, and no round still in the air, crosses into the next match */
     if (fireLight) fireLight.intensity = 0;
   }
-  function updateFireZones(dt) { updateFires(dt); }
+  function updateFireZones(dt) { updateFires(dt); updateSmokers(dt); }
 
   /* v1.0j: the zone's red edge — a persistent vignette while outside. */
   var zoneEdgeEl = null;
@@ -952,9 +1584,12 @@ var FX = (function () {
   return {
     teamPing: teamPing, updatePings: updatePings,
     init: init, initDOM: initDOM, update: update,
-    tracer: tracer, impact: impact, bloodPuff: bloodPuff, muzzle: muzzle, shell: shell,
+    tracer: tracer, streak: streak, impact: impact, bloodPuff: bloodPuff, muzzle: muzzle, shell: shell,
     damageNumber: damageNumber, pickupBurst: pickupBurst, softFlash: softFlash, groundFire: groundFire,
     fire: fire, fireStop: fireStop, fireSplash: fireSplash, mineBlast: mineBlast, _fires: function () { return fires; },   /* v2.19 */
+    vehicleBlast: vehicleBlast, smoker: smoker, hullFxReset: hullFxReset, _smokers: function () { return smokers; },   /* v2.20 */
+    collapse: collapse, structHit: structHit,   /* v2.21: a building comes down */
+    flameJet: flameJet, aflame: aflame, jetsReset: jetsReset, gunKind: gunKind, _jets: function () { return jets; }, _later: function () { return later; },   /* v2.22 */
     explosion: explosion, smokeCloud: smokeCloud, reconFlare: reconFlare, reconBurst: reconBurst,   /* v2.3 */
     shake: shake, applyShake: applyShake,
     damageFlash: damageFlash, damageDirection: damageDirection,

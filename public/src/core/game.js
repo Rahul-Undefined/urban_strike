@@ -557,6 +557,7 @@ var Game = (function () {
        chasing. Guarded because nothing in the match-start path may throw —
        see the black-screen note above this function. */
     try { if (window.Showcase) window.Showcase.stop(); } catch (e) { }
+    try { if (window.Lineup) window.Lineup.stop(); } catch (e) { }   /* v2.23: the staging area's stage gives its context back before the match draws */
     _rebuiltThisMatch = false; _blackFrames = 0;   // v11.0: one watchdog rescue per match
     _relitThisMatch = false; _lightFrames = 0;     // v12.0: light sentinel, same rule
     /* v2.13: somebody who joins mid-match never saw the staging area — tell the map art which map this is before the loading screen wears it */
@@ -565,6 +566,7 @@ var Game = (function () {
     setTimeout(function () {           // let the loading bar paint before the ~1s map build
       var built = buildWorld((d.settings && d.settings.map) || 'urban', d.pickups);
       try { if (built && window.Vehicles && d.vehicles) Vehicles.sync(d.vehicles); } catch (e) { reportError('vehicles', e); }   /* v2.13 */
+      try { if (built && window.Vehicles && Vehicles.havocStart) Vehicles.havocStart(d.havoc || null); } catch (e) { reportError('havoc', e); }   /* v2.20: Bot Ops — what is burning, what is a wreck; null in every other mode */
       try { if (built && window.Blood && d.blood) Blood.sync(d.blood); } catch (e) { reportError('blood', e); }                  /* v2.16 */
       try { if (built && window.Marks && d.marks) Marks.sync(d.marks); } catch (e) { reportError('marks', e); }                  /* v2.19 */
       try {
@@ -692,6 +694,7 @@ var Game = (function () {
       };
       if (needBuild) {
         try { if (window.Showcase) window.Showcase.stop(); } catch (e) { }
+        try { if (window.Lineup) window.Lineup.stop(); } catch (e) { }   /* v2.23 */
         try { if (window.MapArt) MapArt.setMatch(mapId, (CFG.MAPS[mapId] || CFG.MAPS.urban).label); } catch (e) { }   /* v2.13 */
         UI.setLoading(true);
         setTimeout(function () { buildWorld(mapId, res.pickups); after(); }, 60);
@@ -1213,6 +1216,8 @@ var Game = (function () {
       if (_rebuiltThisMatch) return;                       // one rescue per match, then it is a report
       _rebuiltThisMatch = true;
       reportError('blackscreen', 'renderer drew 0 calls for 2s — rebuilding the world');
+      var hsnap = null;
+      try { hsnap = window.Vehicles && Vehicles.havocSnap ? Vehicles.havocSnap() : null; } catch (e0) { hsnap = null; }   /* v2.20: what is burning and what is a wreck */
       try {
         World.reset();
         World.buildMap(scene, currentMapId || 'urban');
@@ -1220,6 +1225,7 @@ var Game = (function () {
         Pickups.build(scene);
         UI.toast('Display recovered');
       } catch (err) { reportError('blackscreen rebuild', err); }
+      try { if (hsnap) Vehicles.havocRedo(hsnap); } catch (err3) { reportError('havoc redo', err3); }                       /* ...goes back on the rebuilt vehicles */
     });
   }
 

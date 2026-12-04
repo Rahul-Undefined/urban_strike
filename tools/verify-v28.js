@@ -1,7 +1,8 @@
 /* verify-v28 — the v2.8 rules, LIVE, against a running server (npm start).
 
    1. ASSAULT   an `aff` room: a sniper / SMG / pistol hit claim does NOTHING,
-                an AK hit lands; every crate gun is an assault rifle.
+                an AK hit lands; every crate gun is an assault rifle (or, since
+                v2.22, the Flamethrower).
    2. KILLHOUSE a spawn carries 3 mines; the first frag throw is relayed and
                 the second is not; a frag claim after the second is refused;
                 no crate carries a drone, hunter, recon flare or visor.
@@ -65,7 +66,11 @@ function hold(s, pos) { return setInterval(() => s.emit('st', { p: pos, ry: 0, r
     for (let i = 0; i < 160 && R.got.A.loot.length < 2; i++) await wait(100);
     const guns = [].concat(...R.got.A.loot.map(l => l.items)).map(it => CFG.LOOT_ITEMS[it.t]).filter(it => it && it.kind === 'weapon');
     ok(R.got.A.loot.length >= 1, 'crates fall in the Assault room [' + R.got.A.loot.length + ']');
-    ok(guns.every(g => CFG.ASSAULT_GUNS.indexOf(g.w) >= 0), 'every crate gun is an assault rifle [' + guns.map(g => g.w).join(',') + ']');
+    /* v2.22 made ONE exception, on Rahul's word ("all modes mei yeh available rehna chahiye"): a crate in Assault may hold
+       the Flamethrower. This check went on asking for rifles only, and so failed whenever a sampled crate happened to hold
+       one — about one run in three; v2.22 and v2.23 were swept on runs where none did. It now asks the rule as it stands. */
+    ok(guns.every(g => CFG.ASSAULT_GUNS.indexOf(g.w) >= 0 || !!(CFG.WEAPONS[g.w] && CFG.WEAPONS[g.w].flame)) && guns.every(g => CFG.gunAllowed('aff', g.w)),
+      'every crate gun is an assault rifle — or the Flamethrower, the one exception since v2.22 [' + guns.map(g => g.w).join(',') + ']');
     clearInterval(hb); clearInterval(ha); R.A.disconnect(); R.B.disconnect();
   }
 

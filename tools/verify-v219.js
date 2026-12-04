@@ -372,7 +372,7 @@ console.log('--- F. the client, and the wiring ---');
     'client: mineBoom draws the mine\'s own blast and lays its crack; fireZone lays its burn');
   ok(/Marks\.init\(scene\)/.test(game) && /Marks\.sync\(d\.marks\)/.test(game) && /Marks\.update\(dt\)/.test(game) && html.indexOf('src/effects/marks.js') > html.indexOf('src/effects/effects.js') && html.indexOf('src/effects/marks.js') < html.indexOf('src/core/game.js'),
     'client: marks.js is loaded, started with the match, synced for a late joiner and stepped each frame');
-  ok(/function fire\(pos, radius, sec\)/.test(fx) && /function mineBlast\(pos\)/.test(fx) && /function fireSplash\(pos, radius\)/.test(fx) && /fire: fire, fireStop: fireStop, fireSplash: fireSplash, mineBlast: mineBlast/.test(fx) && !/new THREE\.PlaneGeometry\(1\.4, h\)/.test(fx),
+  ok(/function fire\(pos, radius, sec(, opt)?\)/.test(fx) && /function mineBlast\(pos\)/.test(fx) && /function fireSplash\(pos, radius\)/.test(fx) && /fire: fire, fireStop: fireStop, fireSplash: fireSplash, mineBlast: mineBlast/.test(fx) && !/new THREE\.PlaneGeometry\(1\.4, h\)/.test(fx),
     'effects: a fire, a bottle splash and a mine blast exist and are exported; the upright orange rectangles are gone');
   ok(/s\.on\('toast'/.test(net), 'client: the server\'s warning toast (GRENADE) is shown');
   ok(/id="ops-brief"/.test(html) && /class="ops-fx"/.test(html) && /id="end-ops"/.test(html) && /function opsStage\(d, mode, humans\)/.test(ui) && /function opsDebrief\(d\)/.test(ui) && /#screen-lobby\.ops/.test(css) && /#end-overlay\.ops-end/.test(css) && /@keyframes eoStamp/.test(css),

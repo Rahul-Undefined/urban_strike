@@ -1514,3 +1514,102 @@ select.team-pick { font: 600 10px "Rajdhani", sans-serif; letter-spacing: 1px; p
 .lobby-col.roster .ops-brief .ops-top { display: flex; align-items: center; gap: 26px; }
 .lobby-col.roster .ops-row { grid-template-columns: 110px 1fr; }
 .lobby-col.roster .ops-row span { font-size: 13.5px; }
+
+/* ==========================================================================
+   v2.23 — THE STAGING AREA'S LINE-UP  (#screen-lobby.lineup-on)
+   Rahul: "abhi sirf names aata h aisa hota ki pura player ka avatar ek ek
+   karke join karta ... Avatar ke neeche player name rehta."
+   The roster list is unchanged markup. While ui/lineup.js has a stage up it
+   adds `lineup-on` to the screen; these rules then take the rows out of the
+   flow and lineup.js moves each to its operator's feet. Without the class
+   (no WebGL, a narrow screen) none of this applies and the list is the list.
+   ========================================================================== */
+.lineup-stage { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#lineup-cv, .lineup-vs { display: none; }
+#screen-lobby.lineup-on { width: min(1500px, 97vw); }
+/* the stage wants the width: the room's settings stay down the left, the stage takes the rest, and the two intel
+   panels move from the right-hand column to a row beneath it. READY and START stay in reach at the foot of the window. */
+#screen-lobby.lineup-on .lobby-main { grid-template-columns: 288px minmax(0, 1fr); }
+#screen-lobby.lineup-on .lobby-col.cfg { grid-row: 1 / span 2; }
+#screen-lobby.lineup-on .lobby-col.intel { grid-column: 2; flex-direction: row; align-items: stretch; }
+#screen-lobby.lineup-on .lobby-col.intel .panel { flex: 1 1 0; min-width: 0; }
+#screen-lobby.lineup-on .lobby-actions { position: sticky; bottom: -26px; z-index: 6; padding: 12px 14px 14px; margin: 0 -14px;
+  background: linear-gradient(180deg, rgba(8,10,14,0) 0%, rgba(8,10,14,0.97) 22%); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+#screen-lobby.lineup-on .lobby-col.roster .panel.grow { min-height: 0; padding-bottom: 12px; }
+#screen-lobby.lineup-on .lineup-stage { flex: none; height: clamp(350px, 54vh, 540px); overflow: hidden; border-radius: 3px; --pw: 96px;
+  background:
+    radial-gradient(ellipse 60% 34% at 50% 80%, rgba(255,171,46,0.13), transparent 70%),
+    linear-gradient(180deg, rgba(7,9,13,0.92) 0%, rgba(14,18,25,0.86) 58%, rgba(9,11,15,0.94) 100%);
+  box-shadow: inset 0 0 0 1px rgba(120,150,175,0.14), inset 0 -60px 80px -40px rgba(0,0,0,0.7); }
+/* the light the line stands in: two beams from above, slowly crossing */
+#screen-lobby.lineup-on .lineup-stage::before, #screen-lobby.lineup-on .lineup-stage::after { content: ""; position: absolute; top: -12%; width: 46%; height: 96%; pointer-events: none;
+  background: linear-gradient(180deg, rgba(190,215,255,0.11), rgba(190,215,255,0) 82%); filter: blur(14px); transform-origin: 50% 0; }
+#screen-lobby.lineup-on .lineup-stage::before { left: 6%; transform: skewX(-13deg); animation: lnBeam 9s ease-in-out infinite alternate; }
+#screen-lobby.lineup-on .lineup-stage::after { right: 6%; transform: skewX(13deg); animation: lnBeam 11s ease-in-out infinite alternate-reverse; }
+@keyframes lnBeam { from { opacity: 0.55; } to { opacity: 1; } }
+#screen-lobby.lineup-on.lineup-two .lineup-stage { background:
+    radial-gradient(ellipse 40% 34% at 24% 80%, rgba(240,162,50,0.10), transparent 70%),
+    radial-gradient(ellipse 40% 34% at 76% 80%, rgba(79,163,224,0.10), transparent 70%),
+    linear-gradient(180deg, rgba(7,9,13,0.92) 0%, rgba(14,18,25,0.86) 58%, rgba(9,11,15,0.94) 100%); }
+#screen-lobby.ops.lineup-on .lineup-stage { background:
+    radial-gradient(ellipse 60% 34% at 50% 80%, rgba(var(--ops-rgb), 0.16), transparent 70%),
+    linear-gradient(180deg, rgba(10,5,6,0.80) 0%, rgba(18,10,11,0.66) 58%, rgba(10,6,7,0.86) 100%); }
+#screen-lobby.lineup-on #lineup-cv { display: block; position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; }
+
+/* the rows, as plates */
+#screen-lobby.lineup-on .lobby-col.roster .player-list { position: absolute; inset: 0; z-index: 2; overflow: visible; pointer-events: none; margin: 0; padding: 0; }
+#screen-lobby.lineup-on .player-list li { position: absolute; left: 0; top: 0; margin: 0 0 0 calc(var(--pw) / -2); width: var(--pw); box-sizing: border-box; pointer-events: auto;
+  opacity: 0; transition: opacity 0.35s ease; will-change: transform; }
+#screen-lobby.lineup-on .player-list li.ln-in { opacity: 1; }
+#screen-lobby.lineup-on .player-list li:not(.hdr) { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 2px 4px; padding: 4px 3px 4px;
+  background: linear-gradient(180deg, rgba(8,10,14,0.20), rgba(8,10,14,0.80)); border: 0; border-top: 2px solid var(--pc, var(--amber)); border-radius: 0 0 3px 3px;
+  font-size: 12px; letter-spacing: 0.04em; text-align: center; box-shadow: 0 -8px 16px -10px var(--pc, transparent); }
+#screen-lobby.lineup-on .player-list li:not(.hdr) .dot { display: none; }
+#screen-lobby.lineup-on .player-list li:not(.hdr) > b { flex: 1 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; line-height: 1.15; color: #eef2f7; text-shadow: 0 1px 3px #000; }
+#screen-lobby.lineup-on .player-list li:not(.hdr) em { margin: 0; font-size: 8.5px; letter-spacing: 0.14em; padding: 0; line-height: 1.2; }
+#screen-lobby.lineup-on .player-list li.is-ready { background: linear-gradient(180deg, rgba(20,60,32,0.20), rgba(12,38,22,0.88)); border-top-color: #5fe08a; box-shadow: 0 -10px 18px -10px #5fe08a; }
+#screen-lobby.lineup-on .player-list li.ln-me > b { color: var(--amber-hot, #ffc15a); }
+#screen-lobby.lineup-on .player-list li.ln-me::after { content: ""; position: absolute; left: 50%; bottom: -7px; margin-left: -5px; border: 5px solid transparent; border-bottom-color: var(--amber-hot, #ffc15a); border-top: 0; transform: rotate(180deg); opacity: 0.9; }
+/* the rank behind: the name rides over the head, one line */
+#screen-lobby.lineup-on .player-list li.ln-up { padding: 2px 3px; border-top: 0; border-bottom: 2px solid var(--pc, var(--amber)); border-radius: 3px 3px 0 0; background: rgba(8,10,14,0.66); box-shadow: none; }
+#screen-lobby.lineup-on .player-list li.ln-up.is-ready { border-bottom-color: #5fe08a; background: rgba(12,38,22,0.80); }
+#screen-lobby.lineup-on .player-list li.ln-up > b { font-size: 12px; }
+#screen-lobby.lineup-on .player-list li.ln-up.ln-me::after { display: none; }
+/* the host's move and kick: there when the plate is pointed at */
+#screen-lobby.lineup-on .player-list li .team-swap, #screen-lobby.lineup-on .player-list li .kick-btn, #screen-lobby.lineup-on .player-list li select.team-pick { display: none; margin: 2px 0 0; font-size: 9px; padding: 1px 5px; }
+#screen-lobby.lineup-on .player-list li:hover, #screen-lobby.lineup-on .player-list li:focus-within { z-index: 5; }
+#screen-lobby.lineup-on .player-list li:hover .team-swap, #screen-lobby.lineup-on .player-list li:hover .kick-btn, #screen-lobby.lineup-on .player-list li:hover select.team-pick,
+#screen-lobby.lineup-on .player-list li:focus-within .team-swap, #screen-lobby.lineup-on .player-list li:focus-within .kick-btn, #screen-lobby.lineup-on .player-list li:focus-within select.team-pick { display: inline-block; }
+/* a side's header hangs over its side */
+#screen-lobby.lineup-on .player-list li.hdr { width: auto; min-width: 120px; max-width: 240px; margin-left: 0; padding: 3px 9px; display: flex; align-items: center; gap: 7px; white-space: nowrap;
+  font-size: 13px; background: rgba(8,10,14,0.62); border: 1px solid rgba(120,150,175,0.20); border-radius: 3px; }
+#screen-lobby.lineup-on .player-list li.hdr input.team-rename { width: 104px; font-size: 13px; }
+#screen-lobby.lineup-on .player-list li.hdr .tcount { margin-left: 4px; }
+
+/* the host's buttons are on the plates, out of sight until pointed at: say so, to the host only */
+.lineup-hint { display: none; }
+#screen-lobby.lineup-on .lineup-stage:has(.kick-btn, .team-swap, .team-pick) + .lineup-hint { display: block; margin: 7px 2px -4px; text-align: right;
+  font: 600 9px var(--mono); letter-spacing: 0.16em; color: rgba(190,205,225,0.55); text-transform: uppercase; }
+/* v2.24 — Bot Ops: the hostiles behind the squad are counted in the corner, in the threat's colour */
+.lineup-foe { display: none; }
+#screen-lobby.ops.lineup-on.lineup-foes .lineup-foe { display: block; position: absolute; left: 12px; top: 9px; z-index: 3; pointer-events: none;
+  font: 700 10px var(--mono); letter-spacing: 0.2em; color: rgba(var(--ops-rgb), 0.82); text-shadow: 0 0 10px rgba(var(--ops-rgb), 0.5); animation: lnFoe 2.8s ease-in-out infinite; }
+.lineup-foe b { font: 800 22px/1 'Rajdhani', sans-serif; letter-spacing: 0.02em; color: rgb(var(--ops-rgb)); margin-right: 6px; vertical-align: -2px; }
+@keyframes lnFoe { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
+/* VS, between two sides */
+#screen-lobby.lineup-on.lineup-two .lineup-vs { display: block; position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; --ca: #f0a232; --cb: #4fa3e0; }
+.lineup-vs b { display: block; font: 800 54px/1 'Rajdhani', sans-serif; letter-spacing: 0.04em; font-style: italic; padding: 0 10px;
+  background: linear-gradient(100deg, var(--ca) 0%, var(--ca) 44%, #fff 50%, var(--cb) 56%, var(--cb) 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 0 14px rgba(255,255,255,0.22)) drop-shadow(0 2px 2px #000); animation: lnVs 2.6s ease-in-out infinite; }
+.lineup-vs::before, .lineup-vs::after { content: ""; position: absolute; left: 50%; width: 2px; margin-left: -1px; height: 110px; background: linear-gradient(180deg, transparent, rgba(255,255,255,0.5), transparent); }
+.lineup-vs::before { bottom: 100%; } .lineup-vs::after { top: 100%; }
+@keyframes lnVs { 0%, 100% { transform: scale(1); opacity: 0.92; } 50% { transform: scale(1.07); opacity: 1; } }
+/* squads: many headers in a row — each a small tag */
+#screen-lobby.lineup-on.lineup-many .player-list li.hdr { min-width: 0; padding: 2px 6px; gap: 5px; font-size: 11px; letter-spacing: 1px; }
+#screen-lobby.lineup-on.lineup-many .player-list li.hdr input.team-rename { width: 80px; font-size: 11px; padding: 0 2px; letter-spacing: 0.5px; }
+#screen-lobby.lineup-on.lineup-many .player-list li.hdr input.team-dress { width: 16px; height: 14px; padding: 0; }
+#screen-lobby.lineup-on.lineup-many .player-list li.ln-me::after { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lineup-vs b, .lineup-foe, #screen-lobby.lineup-on .lineup-stage::before, #screen-lobby.lineup-on .lineup-stage::after { animation: none !important; }
+}
+@media (max-width: 1100px) { #screen-lobby.lineup-on .lobby-main { grid-template-columns: 250px minmax(0, 1fr); } #screen-lobby.lineup-on .lobby-col.intel { flex-direction: column; } }

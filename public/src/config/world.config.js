@@ -221,6 +221,13 @@
          spacing    m, never nearer than this to another mine
          clear      m, never with a player this near (it would just go off)
          cap        most the operators' side may have down at once, by map */
+    /* v2.20 (Rahul: "first drop mei car ya bus mei fire ... next blast mei blast ... uske 50m mei koi player raha toh dead"):
+       Bot Ops only. reach: how close a blast must be to a vehicle's hull to count; killRadius: who dies when one goes up;
+       chainReach / chainMs: an exploding vehicle is a blast to the vehicles this close to it, this much later. */
+    havoc: { reach: 5, killRadius: 50, chainReach: 8, chainMs: 280,
+      /* v2.21: buildings come down. On these maps only; a blast within structReach of one counts against it (3-5 by its
+         size, structures.js); when it falls, everybody inside it or within structKill metres of it dies. */
+      structMaps: ['urbansmall'], structReach: 4, structKill: 10 },
     ordnance: { extreme: {
       frag: { frags: 2, range: [9, 34], every: [9000, 16000], gap: 5000, err: 2.6, kill: 0.5, outer: 0.5 },
       mine: { mines: 2, every: [16000, 30000], spacing: 9, clear: 16, cap: { urban: 16, urbansmall: 10, killhouse: 5 } } } } };

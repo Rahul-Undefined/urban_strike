@@ -106,7 +106,7 @@ function applyDamage(room, victim, dmg, attackerId, weapon, headshot, pointBlank
      standing on. It is not a kill switch either — that is what `pointBlank`
      means below (health to zero, whatever the number): fire is an amount, and
      the amount lands in full. */
-  const fire = weapon === 'molotov';
+  const fire = weapon === 'molotov' || weapon === 'flamer';   /* v2.22: the flamethrower's stream is fire too */
   if (!pointBlank && !fire && (victim.shieldHp | 0) > 0) {
     /* ===== v2.9 - A SNIPER ROUND COSTS A HIT, IT NO LONGER SHATTERS =====
        L1 takes 2 scoped rounds, L2 (crate) 5 (weapons.config shield/shield2).
@@ -361,6 +361,8 @@ function applyDamage(room, victim, dmg, attackerId, weapon, headshot, pointBlank
       killerId: attackerId, killerName, killerStreak, assistIds, dist: _dist,
       weapon, headshot: !!headshot, self: attackerId === victim.id,
       credit: victim.trainCredit || null,   /* v1.1.1: the side a train death scored for */
+      hv: victim.hvDist != null ? victim.hvDist : null,   /* v2.20: caught in a vehicle's explosion (Bot Ops) — how many metres from it */
+      hk: victim.hvKind || null,                          /* v2.21: ...or 'fall': a building came down on them */
       respawnSec: victim.out ? 0 : respawnSec,   /* v1.0d: the arena ladder rung, or the flat delay */
       out: !!victim.out, livesLeft: CFG.livesFor(room.settings.mode)
         ? Math.max(0, CFG.livesFor(room.settings.mode) - victim.deaths) : null
@@ -404,10 +406,14 @@ function positionPlausible(victim, claimPos) {
   return false;
 }
 
-function fireRateOk(shooter, weapon) {
+function fireRateOk(shooter, weapon, victimId) {
   const w = CFG.WEAPONS[weapon];
   if (!w || !w.rpm) return true;
   if (weapon === 'frag' || weapon === 'rocket') return true;
+  /* v2.22: a flame is a stream — one shot of it lands on EVERYBODY in it, so the gun's cadence is kept per
+     victim: nobody can be burnt faster than the gun fires, and the second person in the fire is not refused
+     because the first was hit a millisecond ago. */
+  if (w.flame && victimId) weapon = weapon + ':' + victimId;
   /* v2.0: a bolt-action's cycle is gated by the client's boltTime, not rpm, and
      a clean shot should never be eaten by a timer — 0.35 of the rpm interval
      for scoped rifles, 0.55 for everything else */

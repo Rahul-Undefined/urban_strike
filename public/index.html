@@ -253,7 +253,12 @@ window.__maBoot = (function () {
           <div class="mrow"><b>FIRE</b><span>a molotov is 95 to whoever the bottle breaks on, then 32 a second for 6 s to everyone standing in it &mdash; yours too, through vests and shields &middot; it burns on if you die &middot; it leaves the ground burnt for the match</span></div>
           <div class="mrow"><b>GROUND</b><span>a mine breaks the ground it was in: the crack stays all match, like the blood &middot; so does the burn under every fire and wreck</span></div>
           <div class="mrow"><b>BOT OPS</b><span>Medium &middot; Hard &middot; Extreme &mdash; Extreme operators throw frags (a red GRENADE banner warns you) and lay mines &middot; the match ends on a debrief &middot; the scorecard counts kills by BLAST and by MINES</span></div>
-          <div class="mrow"><b>GUNS</b><span>1-9 select &middot; 9 exclusive loot</span></div>
+          <div class="mrow"><b>BOT OPS &middot; VEHICLES</b><span>Urban and Urban Small: every vehicle, parked or driven, takes two blasts (frag, rocket, mine, C4) &mdash; the first sets it on fire, the second blows it up and kills <i>everyone</i> within 50 m, you and your squad included &middot; a burning vehicle is a bomb: get away from it or use it &middot; the wreck smokes for the rest of the match</span></div>
+          <div class="mrow"><b>BOT OPS &middot; BUILDINGS</b><span>Urban Small only: every building, tower, canopy and long wall comes down &mdash; 3 blasts for a small one, 4 or 5 for a big one (&ldquo;BUILDING HIT 2 / 4&rdquo;) &middot; when it falls, everyone inside it or within 10 m of its walls dies &middot; what is left is a heap you can walk up and shoot from &middot; a blast within 5 m of a vehicle also sets the vehicle alight, so choose your side</span></div>
+          <div class="mrow"><b>THROWN IS THROWN</b><span>Every mode: a frag or a rocket already in the air still lands &mdash; and still scores for you &mdash; if you are killed before it does</span></div>
+          <div class="mrow"><b>FLAMETHROWER</b><span>100 fuel, no reload &middot; hold LMB: a stream of fire 30 m long &mdash; <i>everybody</i> in it loses 10 health a shot, ten shots a second, through vests and shields: a second of flame kills, a tank is ten kills &middot; a wall stops it &middot; Bot Ops: in your hand's cycle from the first spawn, a full tank every life &middot; every other mode, every map: from supply drops</span></div>
+          <div class="mrow"><b>STAGING AREA</b><span>everybody in the room stands on the stage as the operator they will be &mdash; their callsign's face, their side's dress colour &mdash; with their name at their feet &middot; weapon up and a green ring = READY &middot; two sides face each other &middot; host: point at a name to move or remove that operator &middot; READY and START stay at the foot of the window &middot; Bot Ops: the operators you will fight stand in the dark behind your squad, one shape for each of them</span></div>
+          <div class="mrow"><b>GUNS</b><span>1-9 select &middot; 9 exclusive loot &middot; every round is a streak you see travel: what it hits, it hits when it gets there (the damage is the instant you fire)</span></div>
           <div class="mrow"><b>INTEL</b><span>TAB scoreboard &middot; M full map &middot; compass up top &middot; ESC release cursor</span></div>
           <div class="mrow"><b>VIEW</b><span>P toggles first / third person &middot; scoped aim is always first person</span></div>
           <div class="mrow"><b>MARKERS</b><span>team modes: open map, LEFT-CLICK to place your pin (re-click moves it) &middot; RIGHT-CLICK removes it &middot; team-mates see it with your name</span></div>
@@ -320,7 +325,14 @@ window.__maBoot = (function () {
         <div class="lobby-col roster">
           <div class="panel grow">
             <div class="panel-head">OPERATORS <span id="lobby-count">0/0</span></div>
-            <ul class="player-list" id="lobby-players"></ul>
+            <!-- v2.23 THE LINE-UP: the roster stands on a stage. The list below is the same list; ui/lineup.js draws each operator and moves their row to their feet. No WebGL, or a narrow screen: the canvas stays hidden and the list is the list. -->
+            <div class="lineup-stage" id="lineup-stage">
+              <canvas id="lineup-cv" aria-hidden="true"></canvas>
+              <div class="lineup-vs" id="lineup-vs" aria-hidden="true"><b>VS</b></div>
+              <div class="lineup-foe" id="lineup-foe" aria-hidden="true"></div>  <!-- v2.24 Bot Ops: how many stand in the dark behind the squad -->
+              <ul class="player-list" id="lobby-players"></ul>
+            </div>
+            <div class="lineup-hint" aria-hidden="true">HOST &middot; point at a name to move or remove that operator</div>
             <div class="ready-meter">
               <div class="ready-bar"><i id="ready-fill"></i></div>
               <div class="ready-text" id="ready-text">0 of 0 ready</div>
@@ -533,6 +545,7 @@ window.__maBoot = (function () {
   <script src="src/audio/audio.js"></script>
   <script src="src/audio/track.js"></script>   <!-- v2.15: the one recorded track — match start, car radio, menu (the mp3 itself is only fetched after the first click) -->
   <script src="src/environment/merge.js"></script>
+  <script src="src/environment/structures.js"></script>   <!-- v2.21: which boxes are which building (Bot Ops, Urban Small) -->
   <script src="src/environment/world.js"></script>
   <script src="src/environment/districts-south.js"></script>
   <script src="src/environment/districts-north.js"></script>
@@ -555,6 +568,7 @@ window.__maBoot = (function () {
   <script src="src/ui/minimap.js"></script>
   <script src="src/ui/showcase.js"></script>
   <script src="src/ui/mapart.js"></script>  <!-- v2.13: map wallpapers behind the menu, the countdown, loading and the scorecard; the intro film -->
+  <script src="src/ui/lineup.js"></script>  <!-- v2.23: the staging area's line-up -->
   <script src="src/ui/ui.js"></script>
   <script src="src/ui/devhud.js"></script>
   <script src="src/core/tppcam.js"></script>  <!-- v13.0: TPP boom math, loaded before the game that calls it -->

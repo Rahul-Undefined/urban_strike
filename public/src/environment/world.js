@@ -1356,6 +1356,157 @@ var World = (function () {
     return report;
   }
 
+  /* ===== v2.21 - A BUILDING COMES DOWN (Bot Ops, Urban Small) =====
+     Rahul: "Buildings and all bhi 3-5 blast lene ke baad gir jana chahiye pura animation ke saath ... place khali phir
+     uske upar uth kar bot ko maar sakte h."
+     The map is ~75 merged meshes and 3,300 colliders; nothing in it is "a building". structures.js works out which
+     colliders are which structure (the server does the same sum on its own build, so the numbers agree), and three
+     things here make one removable:
+       structTag      at merge time, says which structure each box belongs to, so StaticMerge keeps a structure's
+                      vertices together and remembers where they are;
+       collapse(id)   takes it out: those vertices are folded to a point (the merged mesh is not rebuilt), its
+                      colliders are put out of reach, and the mound it leaves goes in — as colliders you can walk up,
+                      0.4 m a step, and as one mesh;
+       _altered       the next match on this map rebuilds it, whole. */
+  var structs = null, structFx = null, rubbleMats = null, solidAt = null;
+  function structsInit(mapId) {
+    structs = null; structFx = null; solidAt = null;
+    if (typeof Structures === 'undefined' || !mapId) return null;
+    var maps = (CFG.BOTOPS && CFG.BOTOPS.havoc && CFG.BOTOPS.havoc.structMaps) || [];
+    if (maps.indexOf(mapId) < 0) return null;
+    try {
+      structs = Structures.find(colliders, { bound: (CFG.MAPS[mapId] || {}).bound || 108, parked: (World._parked || []).map(function (v) { return v.box; }) });
+    } catch (e) { structs = null; if (typeof console !== 'undefined') console.error('[structures]', e); }
+    return structs;
+  }
+  function structTag(o) {
+    if (!structs || !o || !o.position) return -1;
+    var p = o.geometry && o.geometry.parameters, h = p ? (p.height || 0) : 0, y = o.position.y;
+    if (y + h / 2 <= 0.35) return -1;                                             // the ground it stands on stays
+    if (p && Math.max(p.width || 0, p.depth || 0, (p.radiusTop || 0) * 2) > 60) return -1;
+    var s = Structures.near(structs, o.position.x, o.position.z, y - h / 2);
+    if (s < 0 || y - h / 2 > structs.list[s].top + 3) return -1;
+    return s;
+  }
+  function rubbleMaterials() {
+    if (rubbleMats) return rubbleMats;
+    var tex = canvasTex(256, function (g, s) {
+      noise(g, s, '#8b8881', 0.5, 2600);
+      var i, x, y;
+      for (i = 0; i < 46; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.04 + Math.random() * 0.13) + ')'; g.fillRect(Math.random() * s, Math.random() * s, 8 + Math.random() * 46, 5 + Math.random() * 30); }
+      for (i = 0; i < 20; i++) { g.fillStyle = 'rgba(255,250,240,' + (0.03 + Math.random() * 0.08) + ')'; g.fillRect(Math.random() * s, Math.random() * s, 10 + Math.random() * 50, 6 + Math.random() * 24); }
+      g.strokeStyle = 'rgba(18,16,14,0.6)';
+      for (i = 0; i < 30; i++) {
+        g.lineWidth = 0.8 + Math.random() * 1.8; g.beginPath(); x = Math.random() * s; y = Math.random() * s; g.moveTo(x, y);
+        for (var k = 0; k < 4; k++) { x += (Math.random() - 0.5) * 60; y += (Math.random() - 0.5) * 60; g.lineTo(x, y); }
+        g.stroke();
+      }
+    });
+    rubbleMats = { mound: new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }), plain: new THREE.MeshLambertMaterial({ map: tex }) };
+    return rubbleMats;
+  }
+  /* one box into a geometry under construction: turned (ry) and tipped (rx, rz), tinted, textured at 2 m a tile */
+  var _rbM = null, _rbE = null, _rbV = null;
+  function pushBox(G, cx, cy, cz, w, h, d, ry, rx, rz, r, g, b, noBottom) {
+    if (!_rbM) { _rbM = new THREE.Matrix4(); _rbE = new THREE.Euler(0, 0, 0, 'YXZ'); _rbV = new THREE.Vector3(); }
+    _rbE.set(rx || 0, ry || 0, rz || 0); _rbM.makeRotationFromEuler(_rbE);
+    var half = [w / 2, h / 2, d / 2], uo = (cx * 0.37 + cz * 0.61) % 1, vo = (cx * 0.53 - cz * 0.29) % 1, C = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+    for (var a = 0; a < 3; a++) for (var sg = -1; sg <= 1; sg += 2) {
+      if (noBottom && a === 1 && sg < 0) continue;
+      var ua = (a + 1) % 3, va = (a + 2) % 3, base = G.pos.length / 3, p = [0, 0, 0], n = [0, 0, 0];
+      n[a] = sg; _rbV.set(n[0], n[1], n[2]).applyMatrix4(_rbM);
+      var nx = _rbV.x, ny = _rbV.y, nz = _rbV.z, sh = 0.86 + 0.14 * Math.max(0, ny);
+      for (var q = 0; q < 4; q++) {
+        p[a] = sg * half[a]; p[ua] = C[q][0] * half[ua]; p[va] = C[q][1] * half[va];
+        _rbV.set(p[0], p[1], p[2]).applyMatrix4(_rbM);
+        G.pos.push(cx + _rbV.x, cy + _rbV.y, cz + _rbV.z); G.nor.push(nx, ny, nz);
+        G.uv.push(p[ua] * 0.5 + uo, p[va] * 0.5 + vo); G.col.push(r * sh, g * sh, b * sh);
+      }
+      if (sg > 0) G.idx.push(base, base + 1, base + 2, base, base + 2, base + 3); else G.idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    }
+  }
+  var RUBBLE_TINT = [[0.86, 0.84, 0.80], [0.76, 0.75, 0.72], [0.69, 0.67, 0.64], [0.90, 0.86, 0.78], [0.78, 0.58, 0.48], [0.64, 0.63, 0.62]];
+  function moundMesh(id, boxes) {
+    var S = structs.list[id], rn = Structures.rng(id + 3), G = { pos: [], nor: [], uv: [], col: [], idx: [] }, i, t, B = structs.bound, gw = structs.gw;
+    for (i = 0; i < boxes.length; i++) {
+      var q = boxes[i]; t = RUBBLE_TINT[(i + id) % 4]; var k = 0.9 + rn() * 0.16;
+      pushBox(G, (q[0] + q[3]) / 2, (q[1] + q[4]) / 2, (q[2] + q[5]) / 2, q[3] - q[0], q[4] - q[1], q[5] - q[2], 0, 0, 0, t[0] * k, t[1] * k, t[2] * k, true);
+    }
+    /* what lies on it: broken slabs at every angle, and the steel that was inside them. Seen, not stood on. */
+    var Lv = Structures.levels(structs, id).d, cells = S.cells, nSlab = Math.max(12, Math.min(84, Math.round(cells.length / 3.2)));
+    for (i = 0; i < nSlab; i++) {
+      var c = cells[(rn() * cells.length) | 0], a = c % gw, b2 = (c - a) / gw, top = (Lv[c] || 1) * Structures.TIER;
+      var w = 0.6 + rn() * 1.5, h = 0.12 + rn() * 0.22, d = 0.5 + rn() * 1.3; t = RUBBLE_TINT[(rn() * RUBBLE_TINT.length) | 0]; var kk = 0.82 + rn() * 0.3;
+      pushBox(G, a - B + rn(), top + h * 0.15, b2 - B + rn(), w, h, d, rn() * 6.2832, (rn() - 0.5) * 0.5, (rn() - 0.5) * 0.5, t[0] * kk, t[1] * kk, t[2] * kk);
+    }
+    var nBar = Math.max(6, Math.min(26, Math.round(cells.length / 14)));
+    for (i = 0; i < nBar; i++) {
+      var c2 = cells[(rn() * cells.length) | 0], a2 = c2 % gw, b3 = (c2 - a2) / gw, top2 = (Lv[c2] || 1) * Structures.TIER, len = 0.7 + rn() * 1.1;
+      pushBox(G, a2 - B + rn(), top2 + len * 0.3, b3 - B + rn(), 0.05, len, 0.05, rn() * 6.2832, (rn() - 0.5) * 1.5, (rn() - 0.5) * 1.5, 0.23, 0.16, 0.13);
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(G.pos), 3));
+    geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(G.nor), 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(G.uv), 2));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(G.col), 3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(G.idx), 1));
+    var m = new THREE.Mesh(geo, rubbleMaterials().mound);
+    m.castShadow = true; m.receiveShadow = true;
+    return m;
+  }
+  /* Structure `id` is gone. `box` is the server's outline of it: if this build numbered things differently, the
+     outline finds the right one. Returns what the effects need to show it going — or null if it is already down. */
+  function collapse(id, box) {
+    if (!structs || typeof THREE === 'undefined') return null;
+    var L = structs.list, S = L[id], i, k;
+    if (box && (!S || Math.abs(S.box[0] - box[0]) + Math.abs(S.box[2] - box[2]) + Math.abs(S.box[3] - box[3]) + Math.abs(S.box[5] - box[5]) > 1.2)) {
+      var bd = 3; S = null;
+      for (i = 0; i < L.length; i++) { var dd = Math.abs(L[i].box[0] - box[0]) + Math.abs(L[i].box[2] - box[2]) + Math.abs(L[i].box[3] - box[3]) + Math.abs(L[i].box[5] - box[5]); if (dd < bd) { bd = dd; S = L[i]; } }
+    }
+    if (!S || S.down) return null;
+    id = S.id; S.down = true; World._altered = true;
+    /* its biggest pieces, as they stood (the effects drop them) */
+    if (!solidAt) { solidAt = {}; for (i = 0; i < solids.length; i++) solidAt[solids[i].ci] = solids[i]; }
+    var pieces = [];
+    for (i = 0; i < S.cols.length; i++) {
+      var c = colliders[S.cols[i]], so = solidAt[S.cols[i]];
+      if (c[4] < -100) continue;
+      pieces.push({ x: (c[0] + c[3]) / 2, y: (c[1] + c[4]) / 2, z: (c[2] + c[5]) / 2, w: c[3] - c[0], h: c[4] - c[1], d: c[5] - c[2], mat: (so && so.mat) || M.concrete });
+    }
+    pieces.sort(function (a, b) { return b.w * b.h * b.d - a.w * a.h * a.d; });
+    /* out of the picture */
+    var R = structFx && structFx.ranges[id], Lo = structFx && structFx.loose[id];
+    if (R) for (i = 0; i < R.length; i++) {
+      var pa = R[i].mesh.geometry.attributes.position, arr = pa.array, v1 = (R[i].v0 + R[i].vn) * 3;
+      for (k = R[i].v0 * 3; k < v1; k += 3) { arr[k] = S.box[0]; arr[k + 1] = -40; arr[k + 2] = S.box[2]; }
+      pa.needsUpdate = true;
+    }
+    if (Lo) for (i = 0; i < Lo.length; i++) Lo[i].visible = false;
+    if (!structFx && scene) scene.children.forEach(function (o) { if (o.isMesh && !o.isInstancedMesh && structTag(o) === id) o.visible = false; });
+    /* out of the way */
+    var gone = S.cols.concat(S.extra);
+    for (i = 0; i < gone.length; i++) { var g = colliders[gone[i]]; g[1] = -1000; g[4] = -999; }
+    for (i = minimapShapes.length - 1; i >= 0; i--) { var ms = minimapShapes[i]; if (Structures.at(structs, (ms[0] + ms[2]) / 2, (ms[1] + ms[3]) / 2) === id) minimapShapes.splice(i, 1); }
+    /* and what is left */
+    var boxes = Structures.rubble(structs, id), mound = null;
+    for (i = 0; i < boxes.length; i++) colliders.push([boxes[i][0], boxes[i][1], boxes[i][2], boxes[i][3], boxes[i][4], boxes[i][5], 0]);
+    buildGrid();
+    try { mound = moundMesh(id, boxes); if (scene) scene.add(mound); } catch (e) { mound = null; if (typeof console !== 'undefined') console.error('[rubble]', e); }
+    var top = 0; for (i = 0; i < boxes.length; i++) if (boxes[i][4] > top) top = boxes[i][4];
+    return { id: id, box: S.box.slice(), top: S.top, area: S.area, need: S.need, pieces: pieces, mound: mound, moundTop: top,
+      center: [(S.box[0] + S.box[3]) / 2, 0, (S.box[2] + S.box[5]) / 2] };
+  }
+  /* where the pieces thrown out of it land: [x, y, z, size, turn], y on whatever is under them now */
+  function debrisFor(id, n) {
+    if (!structs || !structs.list[id]) return [];
+    var D = Structures.debris(structs, id, n), out = [], from = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0);
+    for (var i = 0; i < D.length; i++) {
+      from.set(D[i][0], 40, D[i][1]); var hit = rayHit(from, down, 60);
+      out.push([D[i][0], hit && hit.point ? hit.point.y : 0, D[i][1], D[i][2], D[i][3]]);
+    }
+    return out;
+  }
+
   return {
     /* v9.0: BOUND is now the CURRENT map's half-extent, set by buildMap, not a
        constant. Urban stays 100. Rural is 150 because Hollow Ridge is a 300 m
@@ -1424,6 +1575,11 @@ var World = (function () {
        v7.8 PRNG fix existed to remove. Until this runs, grid is null and every
        query falls back to the linear scan, so mid-build queries stay correct. */
     _markBuilt: function () { built = true; buildGrid(); },
+    /* v2.21: buildings that come down (see collapse, above) */
+    _structsInit: structsInit, _structTag: structTag, _structMerged: function (res) { structFx = res && res.ranges ? { ranges: res.ranges, loose: res.loose || {} } : null; },
+    structs: function () { return structs; }, collapse: collapse, debrisFor: debrisFor, rubbleMaterials: rubbleMaterials,
+    addDeco: function (o) { if (scene && o) scene.add(o); return o; },
+    _altered: false,
     _rebuildGrid: function () { buildGrid(); },
     /* Test-only: drop the grid so the linear fallback can be benchmarked and
        compared against on the SAME built map. Never called by the game. */
@@ -1503,6 +1659,7 @@ var World = (function () {
          see. Not reachable from the menu flow today, but it silently corrupted
          verify-collision the first time that gate reset a map twice. */
       colliders.length = 0; grid = null;   // v10: a stale grid indexes a dead map
+      structs = null; structFx = null; solidAt = null; World._altered = false;   /* v2.21 */
       stairs.length = 0;
       minimapShapes.length = 0; minimapGround.length = 0;
       if (World._lampSpots) World._lampSpots.length = 0;
@@ -1826,6 +1983,21 @@ World.build = function (sceneRef, opts) {
   try { PROPS = typeof Vehicles !== 'undefined' && !!Vehicles.propsBegin && Vehicles.propsBegin() === true; } catch (e) { PROPS = false; }
   World._props = PROPS;
   var GH = PROPS ? { ghost: true } : undefined;
+  /* ===== v2.20 - EVERY PARKED VEHICLE IS ON A LIST =====
+     World._parked: one entry a parked vehicle, in the order they are built —
+     so entry 17 is the same bus on the server and on every client. In a Bot
+     Ops match these can be set on fire and blown up (server/lib/havoc.js);
+     the server needs to know where each one is, and a client which of its
+     models to burn. `box` is the hull as the map collides with it. */
+  World._parked = [];
+  function park(kind, color, x, z, rotY, c0, sx, sy, sz) {
+    var b = [1e9, 1e9, 1e9, -1e9, -1e9, -1e9], cs = World.colliders, i;
+    for (i = c0; i < cs.length; i++) { var c = cs[i]; if (c[0] < b[0]) b[0] = c[0]; if (c[1] < b[1]) b[1] = c[1]; if (c[2] < b[2]) b[2] = c[2]; if (c[3] > b[3]) b[3] = c[3]; if (c[4] > b[4]) b[4] = c[4]; if (c[5] > b[5]) b[5] = c[5]; }
+    if (b[0] > b[3]) b = [x - 2, 0, z - 2, x + 2, 1.6, z + 2];
+    World._parked.push({ kind: kind, color: color, x: x, z: z, ry: rotY, box: b });
+    if (PROPS) Vehicles.prop(kind, color, x, z, rotY, sx, sy, sz);
+  }
+  World._park = park;                    // the outer districts park cars of their own
   function ghosted(o) { if (!PROPS) return o; var g = { ghost: true }; if (o) for (var k in o) g[k] = o[k]; return g; }
   /* which of a short list a vehicle at (x, z) wears: the same on every screen, different down a row */
   function pick(list, x, z) { var h = Math.abs(Math.round(x * 7.3 + z * 13.7)); return list[h % list.length]; }
@@ -1852,12 +2024,13 @@ World.build = function (sceneRef, opts) {
      colour is now one material shared by every car that wears it, so all the
      bodies of a colour batch into a single draw call. */
   function sedan(cx, cz, r, pi, wreck) {
-    var paint = M.carPaint[pi % M.carPaint.length];
+    var paint = M.carPaint[pi % M.carPaint.length], c0 = World.colliders.length;
     vpart(cx, cz, r, 0, 0, 0.67, 4.2, 0.7, 1.9, paint);
     vpart(cx, cz, r, -0.2, 0, 1.3, 2.2, wreck ? 0.3 : 0.56, 1.7, wreck ? paint : M.carGlass);
     wheels(cx, cz, r, 1.4, 0.85, 0.33);
     /* the boxes' bonnet is toward +x (or +z when turned); a burnt-out one is the same car, black */
-    if (PROPS) Vehicles.prop('car', wreck ? 0x231f1c : paint.color.getHex(), cx, cz, r ? Math.PI : -Math.PI / 2, 1, wreck ? 0.9 : 0.97, 0.925);
+    /* (the colour is read defensively: the map gates build this file against a cut-down THREE whose materials carry no colour) */
+    park('car', wreck ? 0x231f1c : (paint && paint.color && paint.color.getHex ? paint.color.getHex() : 0x6a7078), cx, cz, r ? Math.PI : -Math.PI / 2, c0, 1, wreck ? 0.9 : 0.97, 0.925);
   }
   /* Single definition. districts-outer.js carried a byte-identical copy that
      minted its own six materials; it now calls this one through T.bus. */
@@ -1867,10 +2040,11 @@ World.build = function (sceneRef, opts) {
         VLR = M.taillight, VBUS = M.busBody, VROOF = M.busRoof;
     var RY = r, CC = Math.cos(RY), SS = Math.sin(RY);
     function OFF(dx, dz) { return [cx + dx * CC - dz * SS, cz + dx * SS + dz * CC]; }
+    var c0b = World.colliders.length;
     if (PROPS) {
       /* the hull is the only one of these boxes that ever collided; its lamps were toward +z */
       box(cx, 1.15, cz, 2.45, 1.2, 8.9, VBUS, { rotY: RY, ghost: true });
-      Vehicles.prop('bus', pick(BUS_PAINT, cx, cz), cx, cz, (RY || 0) + Math.PI, 0.93, 0.82, 0.848);
+      park('bus', pick(BUS_PAINT, cx, cz), cx, cz, (RY || 0) + Math.PI, c0b, 0.93, 0.82, 0.848);
       return;
     }
     /* v1.0d (Rahul, screenshot at the Bus Terminal): the roof slab sat at
@@ -1904,29 +2078,31 @@ World.build = function (sceneRef, opts) {
     /* v2.1: 4.5 -> 4.47 — the lamps sat 2 cm off the body's end and verify-props read every bus as floating */
     var lf = OFF(0, 4.47); box(lf[0], 0.9, lf[1], 2.1, 0.16, 0.06, VLF, { rotY: RY, collide: false });
     var lr = OFF(0, -4.47); box(lr[0], 0.9, lr[1], 2.1, 0.14, 0.06, VLR, { rotY: RY, collide: false });
+    park('bus', pick(BUS_PAINT, cx, cz), cx, cz, (RY || 0) + Math.PI, c0b, 0.93, 0.82, 0.848);
   }
   function truck(cx, cz, r) {
+    var c0 = World.colliders.length;
     vpart(cx, cz, r, -2.6, 0, 1.35, 2.2, 2.3, 2.4, M.cargoWood);
     vpart(cx, cz, r, 1.1, 0, 1.75, 4.6, 2.9, 2.5, M.contGray);
     wheels(cx, cz, r, 2.6, 1.05, 0.44);
-    if (PROPS) Vehicles.prop('truck', pick(TRUCK_PAINT, cx, cz), cx, cz, r ? 0 : Math.PI / 2);      // cab toward -x (-z when turned)
+    park('truck', pick(TRUCK_PAINT, cx, cz), cx, cz, r ? 0 : Math.PI / 2, c0);                       // cab toward -x (-z when turned)
   }
   function van(cx, cz, r) {
-    var paint = M.vanBody;
+    var paint = M.vanBody, c0 = World.colliders.length;
     vpart(cx, cz, r, 0.35, 0, 1.35, 4.0, 2.1, 2.2, paint);
     vpart(cx, cz, r, -2.15, 0, 0.95, 1.0, 1.3, 2.1, paint);
     wheels(cx, cz, r, 1.7, 0.95, 0.36);
-    if (PROPS) Vehicles.prop('van', pick(VAN_PAINT, cx, cz), cx, cz, r ? 0 : Math.PI / 2);          // bonnet toward -x
+    park('van', pick(VAN_PAINT, cx, cz), cx, cz, r ? 0 : Math.PI / 2, c0);                           // bonnet toward -x
   }
   function jeep(cx, cz, r) {
-    var paint = M.jeepBody;
+    var paint = M.jeepBody, c0 = World.colliders.length;
     vpart(cx, cz, r, 0, 0, 0.8, 3.9, 0.9, 1.85, paint);
     vpart(cx, cz, r, -0.3, 0, 1.62, 1.8, 0.68, 1.75, M.carGlass);
     vpart(cx, cz, r, 2.05, 0, 0.75, 0.25, 0.9, 1.7, M.trim);
     vpart(cx, cz, r, -0.3, -0.35, 2.06, 0.5, 0.2, 0.35, M.redGlow, { collide: false });
     vpart(cx, cz, r, -0.3, 0.35, 2.06, 0.5, 0.2, 0.35, M.blueGlow, { collide: false });
     wheels(cx, cz, r, 1.35, 0.85, 0.38);
-    if (PROPS) Vehicles.prop('police', 0x1c2b40, cx, cz, r ? Math.PI : -Math.PI / 2);               // grille toward +x
+    park('police', 0x1c2b40, cx, cz, r ? Math.PI : -Math.PI / 2, c0);                                // grille toward +x
   }
   bus(16, 3, false);
   truck(-9.6, -26, true);
@@ -2336,8 +2512,11 @@ World.build = function (sceneRef, opts) {
   stairLandings();
   districtSigns();
 
+  /* v2.21: on a map whose buildings can come down, the merge is told which box is part of which building */
+  var SRb = World._structsInit ? World._structsInit(World._buildingMap) : null;
   if (CFG.RENDER.mergeStatic !== false && typeof StaticMerge !== 'undefined') {
-    StaticMerge.merge(THREE, H.sceneRef());
+    var mres = StaticMerge.merge(THREE, H.sceneRef(), SRb ? World._structTag : undefined);
+    if (World._structMerged) World._structMerged(SRb ? mres : null);
   }
   /* v2.19: the parked vehicles, as models (after the merge: they are instanced, not merged) */
   if (World._props) { try { Vehicles.propsBuild(H.sceneRef()); } catch (e) { if (typeof console !== 'undefined') console.error('[props]', e); } }
@@ -2355,7 +2534,7 @@ World.buildMap = function (sceneRef, map) {
   map = (CFG.MAPS && CFG.MAPS[map]) ? map : 'urban';
   World.BOUND = (CFG.MAPS[map] && CFG.MAPS[map].bound) || 100;   // v9.0: per map
   if (World.isBuilt()) {
-    if (World.builtMap === map) return;
+    if (World.builtMap === map && !World._altered) return;   /* v2.21: a map with a building down is built again, whole */
     World.reset();
   }
   /* v10.10: killhouse joins the same contract. A lookup rather than another

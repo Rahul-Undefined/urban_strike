@@ -117,6 +117,7 @@ module.exports = function initVehicles(ctx) {
     shooter._vehHit[d.w] = t;
     if (Math.hypot(shooter.pos[0] - v.x, shooter.pos[2] - v.z) > 420) return;
     const T = V.types[v.type], explosive = W.type === 'rocket';
+    if (explosive && ctx.havocOn && ctx.havocOn(room)) return;   /* v2.20: in Bot Ops a rocket on a hull is a BLAST (its 'blast' report) — fire, then the explosion */
     const pellets = W.pellets ? Math.max(1, Math.min(W.pellets, d.n | 0 || Math.ceil(W.pellets * 0.6))) : 1;
     const dmg = W.dmg * pellets * (explosive ? (T.blast || 6) : T.armor);
     v.hp -= dmg; v.dirty = true;
@@ -156,6 +157,7 @@ module.exports = function initVehicles(ctx) {
       }
     });
     S.respawns.push({ at: now() + V.respawnSec * 1000, type: v.type });
+    if (ctx.onWreck) ctx.onWreck(room, v, by, cause, blast);   /* v2.20: Bot Ops — the wreck is an explosion (server/lib/havoc.js) */
     S.full = true;
   }
   /* run somebody over */
@@ -244,6 +246,8 @@ module.exports = function initVehicles(ctx) {
     return Math.sqrt(ox * ox + oy * oy + oz * oz);
   }
   function blastAt(room, by, pos, kind) {
+    /* v2.20: in a Bot Ops room a blast is havoc's (first fire, then the explosion) — parked vehicles too, on maps with nothing to drive */
+    if (ctx.havocOn && ctx.havocOn(room)) return ctx.havocBlast(room, by, pos, kind);
     const S = room.veh, B = V && V.blast;
     if (!S || !B || !Array.isArray(pos) || pos.length !== 3) return 0;
     const dmg = B[kind] | 0; if (dmg <= 0) return 0;

@@ -583,16 +583,47 @@ var WeaponModels = (function () {
     /* v1.0b: the flamethrower — a fuel tank slung under a fat barrel, a pilot
        flame at the nozzle, a hose back to the tank. Reads as fire before it is
        fired. */
+    /* v2.22 (Rahul: "ekdum solid gun animation hona chahiye"): rebuilt. A wand with a perforated heat shield round
+       the barrel and a flared nozzle; an igniter arm holding a pilot flame in front of it (a sprite — it gutters,
+       and flares when the gun fires: system.js); twin fuel bottles slung under it with a pressure regulator and a
+       braided hose; and on the left of the receiver a GAUGE that reads the tank — green, amber, red — because the
+       tank is all there is. */
     models.flamer = (function () {
       var g = new THREE.Group();
       var PILOT = new THREE.MeshLambertMaterial({ color: 0x3a1600, emissive: 0xff7a1a });
-      part(g, 0, -0.06, -0.40, 0.11, 0.11, 0.62, gunmetal);           // barrel
-      cylPart(g, 0, -0.06, -0.74, 0.07, 0.10, steel, true);           // nozzle bell
-      part(g, 0, -0.06, -0.82, 0.05, 0.05, 0.06, PILOT);              // pilot flame
-      part(g, 0, -0.20, -0.20, 0.16, 0.16, 0.40, dark);               // fuel tank
-      part(g, 0.05, -0.12, -0.08, 0.04, 0.04, 0.30, steel);           // hose
-      part(g, 0, -0.16, 0.05, 0.05, 0.10, 0.16, dark);                // grip
-      part(g, 0, -0.03, -0.20, 0.06, 0.05, 0.14, steel);              // valve block
+      var tankM = mat(0x7a2a1c), scorch = dark;   // painted steel bottles; the blackened parts wear the dark finish (v2.16: every surface of every gun wears a finish)
+      part(g, 0, -0.06, -0.30, 0.075, 0.075, 0.50, gunmetal);         // the wand
+      /* heat shield: rings along the barrel, the wand showing between them */
+      for (var hs = 0; hs < 6; hs++) cylPart(g, 0, -0.06, -0.36 - hs * 0.062, 0.062, 0.034, steel, true);
+      cylPart(g, 0, -0.06, -0.76, 0.060, 0.07, scorch, true);         // nozzle throat, blackened
+      cylPart(g, 0, -0.06, -0.81, 0.082, 0.05, steel, true);          // nozzle bell
+      part(g, 0, 0.005, -0.74, 0.012, 0.012, 0.16, steel);            // igniter arm, over the bell
+      part(g, 0, -0.022, -0.83, 0.012, 0.05, 0.012, steel);           //   ...and down to the mouth
+      part(g, 0, -0.045, -0.845, 0.03, 0.03, 0.03, PILOT);            // the igniter's glowing tip
+      part(g, 0, -0.035, -0.10, 0.10, 0.11, 0.26, dark);              // receiver
+      part(g, 0, -0.03, 0.06, 0.07, 0.07, 0.10, gunmetal);            // rear cap
+      part(g, 0, -0.17, 0.00, 0.05, 0.13, 0.07, dark);                // grip
+      part(g, 0, -0.115, -0.085, 0.014, 0.05, 0.014, steel);          // trigger
+      part(g, 0, -0.15, -0.30, 0.045, 0.10, 0.06, dark);              // fore grip
+      /* twin fuel bottles under the wand */
+      cylPart(g, -0.052, -0.20, -0.22, 0.05, 0.36, tankM, true);
+      cylPart(g, 0.052, -0.20, -0.22, 0.05, 0.36, tankM, true);
+      cylPart(g, -0.052, -0.20, -0.42, 0.036, 0.04, brass, true);     // their valves
+      cylPart(g, 0.052, -0.20, -0.42, 0.036, 0.04, brass, true);
+      part(g, 0, -0.20, -0.22, 0.17, 0.02, 0.05, steel);              // the strap that holds them
+      part(g, 0, -0.20, -0.08, 0.17, 0.02, 0.04, steel);
+      part(g, 0, -0.135, -0.45, 0.07, 0.05, 0.06, brass);             // regulator
+      part(g, 0.035, -0.10, -0.50, 0.022, 0.022, 0.12, scorch);       // hose, up to the wand
+      part(g, 0.035, -0.085, -0.56, 0.022, 0.05, 0.022, scorch);
+      /* the gauge: a dark window on the left of the receiver, and the bar in it */
+      part(g, -0.053, -0.02, -0.10, 0.006, 0.04, 0.20, scorch);
+      var gauge = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.024, 0.18), new THREE.MeshBasicMaterial({ color: 0x4cff7a }));
+      gauge.position.set(-0.057, -0.02, -0.10); g.add(gauge);
+      g.userData.gauge = gauge; g.userData.gaugeHome = -0.10; g.userData.gaugeLen = 0.18;
+      /* the pilot flame */
+      var pilot = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffb04a, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending }));
+      pilot.position.set(0, -0.04, -0.87); pilot.scale.set(0.07, 0.09, 1); g.add(pilot);
+      g.userData.pilot = pilot;
       return g;
     })();
     /* v1.0b: the C4 charge — a brick with a detonator and a red LED, held flat

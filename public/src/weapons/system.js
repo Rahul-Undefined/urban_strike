@@ -16,6 +16,9 @@ var Weapons = (function () {
     var m = (typeof Net !== 'undefined' && Net.getMatch && Net.getMatch()) || {};
     /* v2.8 ASSAULT: rifles and the knife, nothing else (CFG.ASSAULT_KIT). */
     if (CFG.isAssault && CFG.isAssault(m.mode)) return ASSAULT_WEAPONS;
+    /* v2.22 (Rahul: "Bot mode mei yeh auto rahega in gun scroll from the very second"): in Bot Ops the
+       flamethrower is in the hand's cycle from the first spawn, with a full tank every life */
+    if (CFG.MODES && CFG.MODES[m.mode] && CFG.MODES[m.mode].cat === 'bots' && CFG.WEAPONS.flamer) return BOTOPS_WEAPONS;
     return BASE_WEAPONS;
   }
   /* v2.8: the map the loadout is for — frags and mines are per-life counts
@@ -56,6 +59,7 @@ var Weapons = (function () {
   var REC = { z: 0, vz: 0, up: 0, vup: 0, roll: 0, vroll: 0, yaw: 0, vyaw: 0, baseZ: -0.5 };
   var REC_K = 330, REC_C = 27;                    // spring and damping: ~150 ms, slightly under-damped
   function recoilPunch(w, ads) {
+    if (w.flame) { REC.vz += 0.5; REC.vroll += (Math.random() - 0.5) * 1.6; REC.vyaw += (Math.random() - 0.5) * 0.5; REC.vup += (Math.random() - 0.5) * 0.7; return; }   /* v2.22: a hose, shuddering */
     var k = w.type === 'bolt' ? 1.7 : w.type === 'rocket' ? 1.9 : w.type === 'bow' ? 0.5 : w.type === 'semi' ? (w.pellets > 1 ? 1.6 : 1.05) : 0.62 + Math.min(0.5, (w.recoil || 0.01) * 22);
     if (ads) k *= 0.5;
     REC.vz += 1.9 * k; REC.vup += 2.6 * k;
@@ -84,6 +88,7 @@ var Weapons = (function () {
   var cooking = null;                                    // { end, beeped } while holding a live frag
   var BASE_WEAPONS = CFG.WEAPON_ORDER.filter(function (n) { return !CFG.WEAPONS[n].ex; });
   var ASSAULT_WEAPONS = (CFG.ASSAULT_KIT || ['ak47', 'm4a1', 'knife']).filter(function (n) { return !!CFG.WEAPONS[n]; });
+  var BOTOPS_WEAPONS = BASE_WEAPONS.concat(['flamer']);   /* v2.22 */
 
   // Effective stats = base weapon modified by equipped attachments.
   function eff(name) {
@@ -157,6 +162,9 @@ var Weapons = (function () {
     baseWeapons().forEach(function (n) { owned[n] = true; });
     current = baseWeapons()[0];   /* v14.0: never boot a Blacksite spawn holding an id it does not own */
     atts = { sight: null, muzzle: null, mag: null };
+    /* v2.22: and every one of them is loaded. The first spawn's refill (resetLoadout) can run BEFORE the match is
+       known, with the plain kit — a Bot Ops flamethrower then had no tank at all and the trigger threw. */
+    baseWeapons().forEach(function (n) { var bw = CFG.WEAPONS[n]; if (bw) ammo[n] = { mag: eff(n).mag, reserve: bw.reserve }; });
     mineCount = CFG.mineStartFor ? CFG.mineStartFor(loadoutMap(), loadoutMode()) : CFG.GEAR.mine.start;   /* v2.8: 3 on an arena */
     /* v9.4: drones are per-MATCH. The server decides the real number (zero in
        bot modes) and corrects this on the first grant; starting at the config
@@ -765,8 +773,57 @@ var Weapons = (function () {
     bullets.push({ pos: camera.position.clone(), vel: d2.multiplyScalar(w.bulletSpeed),
       drop: w.bulletDrop, life: 0, w: current, trc: w.trc || 0xffe2b0 });
     var mzB = muzzleWorld(tmpV2).clone();
-    if (!E2.noFlash) FX.muzzle(mzB, true);
+    if (!E2.noFlash) FX.muzzle(mzB, true, current, camera.getWorldDirection(tmpMz));   /* v2.22: this gun's flash */
     Net.sendShoot({ w: current, o: [mzB.x, mzB.y, mzB.z], dir: [0, 0, 0], sup: E2.quiet ? 1 : 0 });
+  }
+
+  /* ===== v2.22 - THE FLAMETHROWER FIRES A STREAM, NOT A RAY =====
+     One shot of it (ten a second) is a moment of a jet of fire `range` metres long. EVERYBODY hostile who is
+     inside its cone, within its reach, and not behind something takes that shot — "30m tak saare enemy".
+     Each is claimed to the server once per shot (which holds the gun's cadence per victim and decides what
+     the shot costs). The jet stops at the first wall: nothing behind a wall is touched, and that is where the
+     fire splashes. What you SEE is FX.flameJet, fed every frame the trigger is down (update) so the stream
+     follows the hand between shots. */
+  var flameUntil = 0, _flD = new THREE.Vector3(), _flT = new THREE.Vector3();
+  function flameAim() {
+    var o = camera.position, d = camera.getWorldDirection(_flD), w = CFG.WEAPONS[current];
+    var wh = World.rayHit(o, d, w.range);
+    return { o: o, d: d, stop: wh ? Math.max(0.6, wh.t !== undefined ? wh.t : o.distanceTo(wh.point)) : w.range };
+  }
+  function fireFlame(w) {
+    var A = flameAim(), o = A.o.clone(), d = A.d.clone(), cone = (w.cone || 7) * Math.PI / 180, hits = 0;
+    Net.eachRemote(function (id, r) {
+      if (!r.alive || (Net.isAlly && Net.isAlly(id)) || !r.renderPos) return;
+      var c = r.renderPos;
+      _flT.set(c.x - o.x, c.y + (r.prone ? -0.3 : 0.1) - o.y, c.z - o.z);
+      var dist = _flT.length();
+      if (dist > w.range + 0.6 || dist > A.stop + 1.2 || dist < 0.05) return;
+      /* inside the cone — a body is half a metre wide, so up close the cone is as wide as the body */
+      var ang = Math.acos(Math.max(-1, Math.min(1, _flT.dot(d) / dist)));
+      if (ang > cone + Math.atan2(0.55, dist)) return;
+      /* and in the open: the first thing between the nozzle and them is them */
+      var dv = _flT.clone().multiplyScalar(1 / dist), wb = World.rayHit(o, dv, dist);
+      if (wb && (wb.t !== undefined ? wb.t : o.distanceTo(wb.point)) < dist - 0.7) return;
+      hits++;
+      Net.sendHit({ victim: id, w: current, part: 'body', pellets: 1, vp: [c.x, c.y, c.z] });
+    });
+    /* a hunter drone in the stream burns too: a shot's worth each shot (a second of flame brings one down) */
+    if (typeof Pickups !== 'undefined' && Pickups.droneTargets) {
+      Pickups.droneTargets().forEach(function (dr) {
+        _flT.set(dr.pos.x - o.x, dr.pos.y - o.y, dr.pos.z - o.z);
+        var dd = _flT.length();
+        if (dd > w.range + 0.6 || dd > A.stop + 1.2 || dd < 0.05) return;
+        if (Math.acos(Math.max(-1, Math.min(1, _flT.dot(d) / dd))) > cone + Math.atan2(dr.r || 0.42, dd)) return;
+        hits++; Net.droneHit(dr.id, w.dmg);
+      });
+    }
+    /* a vehicle in the stream takes it on the hull, as before (the server's table) */
+    if (typeof Vehicles !== 'undefined' && Vehicles.rayHit) { var vh = Vehicles.rayHit(o, d, A.stop); if (vh) Vehicles.report(vh.id, current, 1); }
+    var mz = muzzleWorld(tmpV2).clone();
+    flameUntil = performance.now() + 140;
+    FX.flameJet('me', mz, d, w.range, A.stop, true);
+    Net.sendShoot({ w: current, o: [mz.x, mz.y, mz.z], dir: [0, 0, 0], sup: 0 });
+    return hits;
   }
 
   function fireHitscan(w) {
@@ -790,7 +847,7 @@ var Weapons = (function () {
     var perHull = {};   /* v2.13: rounds that met a vehicle this shot */
     /* v1.0b: a flame weapon has a HARD reach — the stream ends at w.range,
        there is no 400 m ray behind it — and draws fire, not a tracer. */
-    var reach = w.flame ? w.range : 400;
+    var reach = 400;   /* (v2.22: the flamethrower no longer comes through here — fireFlame) */
     var vAim = visorAim(o, w);   /* v2.9: the L2 visor steers every pellet */
     for (var i = 0; i < pellets; i++) {
       var d = vAim ? vAim.clone() : rayDir(spread, new THREE.Vector3());
@@ -818,7 +875,7 @@ var Weapons = (function () {
         var riderTarget = hit && hit.type === 'player' && Heli.isRiderId && Heli.isRiderId(hit.id);
         if (hh && (!hit || hh.t < hit.t || riderTarget) && !(hit && hit.type === 'player' && hh.opening && !riderTarget)) {
           var hEnd = hh.point;
-          FX.tracer(mz, hEnd, w.trc); FX.impact(hEnd, d.clone().negate());
+          FX.tracer(mz, hEnd, w.trc, current); FX.impact(hEnd, d.clone().negate());
           /* v1.0x: guns CHIP the hull again — the server's per-weapon table (AKM 15,
              M4 12, snipers 20, shotguns 0). A hitmarker only when something came off. */
           Net.hitHeli(current, hh.idx, function (res) {
@@ -828,14 +885,13 @@ var Weapons = (function () {
           continue;
         }
       }
-      var end = hit ? hit.point : o.clone().addScaledVector(d, w.flame ? w.range : 120);
-      if (w.flame) { FX.tracer(mz, end, w.trc); FX.tracer(mz, end, 0xffd060); FX.groundFire(end, 0.7, 0.35); }
-      else FX.tracer(mz, end, w.trc);
+      var end = hit ? hit.point : o.clone().addScaledVector(d, 120);
+      FX.tracer(mz, end, w.trc, current);   /* v2.22: a round that travels — and what it does on arrival waits for it (effects.js) */
       if (hit && hit.type === 'drone') {
         FX.impact(hit.point); AudioSys.impact(hit.point);
         Net.droneHit(hit.id, CFG.WEAPONS[current].dmg);
       }
-      if (hit && hit.type === 'world') { FX.impact(hit.point); AudioSys.impact(hit.point); }
+      if (hit && hit.type === 'world') { FX.impact(hit.point, d.clone().negate()); AudioSys.impact(hit.point); }
       if (hit && hit.type === 'vehicle') { FX.impact(hit.point); AudioSys.impact(hit.point); perHull[hit.id] = (perHull[hit.id] || 0) + 1; }   /* v2.13 */
       if (hit && hit.type === 'player') {
         FX.bloodPuff(hit.point);
@@ -851,7 +907,7 @@ var Weapons = (function () {
       Net.sendHit({ victim: id, w: current, part: pv2.part, pellets: pv2.pellets, vp: pv2.vp });
     }
     for (var hullId in perHull) Vehicles.report(+hullId, current, perHull[hullId]);   /* v2.13: the server decides what the hull lost */
-    if (!E.noFlash) FX.muzzle(mz, true);
+    if (!E.noFlash) FX.muzzle(mz, true, current, camera.getWorldDirection(tmpMz));   /* v2.22: this gun's flash */
     Net.sendShoot({ w: current, o: [mz.x, mz.y, mz.z], dir: [0, 0, 0], sup: E.quiet ? 1 : 0 });
   }
 
@@ -950,11 +1006,12 @@ var Weapons = (function () {
     else if (w.type === 'rocket') { AudioSys.shot(current, null); fireRocket(w); }   /* v2.16: the Seeker has its own launch */
     else {
       AudioSys.shot(current, null, { supp: EF.quiet, last: a.mag === 0 });   /* v2.16: `last` is the Garand's ping */
-      if (w.bullet) fireBullet(w); else fireHitscan(w);
+      if (w.flame) fireFlame(w);            /* v2.22: a stream of fire — no round, no brass */
+      else if (w.bullet) fireBullet(w); else fireHitscan(w);
       // brass ejection from the port, thrown to the shooter's right
       var ep = tmpV.set(0.3, -0.16, -0.35).applyQuaternion(camera.getWorldQuaternion(tmpQ)).add(camera.position);
       var right = new THREE.Vector3(1, 0, 0).applyQuaternion(tmpQ);
-      FX.shell(ep, right, PlayerCtl.pos.y - 0.93);
+      if (!w.flame) FX.shell(ep, right, PlayerCtl.pos.y - 0.93);
       if (w.type === 'bolt') { boltUntil = t + w.boltTime * 1000; setTimeout(function () { AudioSys.bolt(null); }, 260); }
       if (w.type === 'pump') { pumpAnim = 1; setTimeout(function () { AudioSys.bolt(null); }, 130); }
       if (current === 'pistol') slideAnim = 1;
@@ -1270,7 +1327,7 @@ var Weapons = (function () {
       var bdir = BL.vel.clone().multiplyScalar(1 / BL.vel.length());
       var bhit = castRay(BL.pos, bdir, stepLen);
       var bend = BL.pos.clone().addScaledVector(bdir, bhit ? bhit.t : stepLen);
-      FX.tracer(BL.pos, bend, BL.trc);
+      if (FX.streak) FX.streak(BL.pos, bend, BL.w); else FX.tracer(BL.pos, bend, BL.trc);   /* v2.22: the piece it covered this frame */
       if (bhit) {
         if (bhit.type === 'drone') {
           FX.impact(bhit.point); AudioSys.impact(bhit.point);
@@ -1472,10 +1529,23 @@ var Weapons = (function () {
         mdl.userData.mag.position.y = mdl.userData.magHome.y - 0.15 * off;
         mdl.userData.mag.rotation.x = -0.35 * off;
       }
+      /* v2.22: the flamethrower — its pilot flame gutters, flares when the gun fires, and its gauge reads the tank */
+      if (mdl.userData.pilot) {
+        var firingF = t < flameUntil, pk = (firingF ? 1.9 : 1) * (0.8 + Math.random() * 0.4);
+        mdl.userData.pilot.scale.set(0.07 * pk, 0.09 * pk, 1);
+        mdl.userData.pilot.material.opacity = firingF ? 1 : 0.75 + Math.random() * 0.2;
+        if (mdl.userData.gauge) { var fuel = Math.max(0, Math.min(1, (ammo[current] ? ammo[current].mag : 0) / (CFG.WEAPONS[current].mag || 100)));
+          mdl.userData.gauge.scale.z = Math.max(0.02, fuel); mdl.userData.gauge.position.z = mdl.userData.gaugeHome - (1 - fuel) * mdl.userData.gaugeLen * 0.5;
+          mdl.userData.gauge.material.color.setHex(fuel > 0.5 ? 0x4cff7a : fuel > 0.2 ? 0xffc23a : 0xff4a3a); }
+      }
       if (mdl.userData.pump) mdl.userData.pump.position.z = mdl.userData.pumpHome.z + 0.1 * pumpAnim;
       if (mdl.userData.slide) mdl.userData.slide.position.z = mdl.userData.slideHome.z + 0.06 * slideAnim;
     }
 
+    /* v2.22: between two shots of the flamethrower the jet is still coming out of the nozzle — follow the hand */
+    if (t < flameUntil && CFG.WEAPONS[current].flame && PlayerCtl.alive && FX.flameJet) {
+      var FA = flameAim(); FX.flameJet('me', muzzleWorld(tmpV2), FA.d, CFG.WEAPONS[current].range, FA.stop, true);
+    }
     updateProjectiles(dt);
     // dynamic crosshair gap from current effective spread + stance
     var chS = aiming ? E.ads : E.spread;
@@ -1529,6 +1599,8 @@ var Weapons = (function () {
     resetLoadout: resetLoadout,
     matchReset: matchReset,
     applyGrant: applyGrant,
+    /* v2.22: what the hand holds, for the gates and the films (read-only) */
+    _owned: function () { return owned; }, _current: function () { return current; }, _ammo: function (n) { return ammo[n || current] || null; }, _select: function (n) { if (owned[n]) setWeapon(n, true); return current; },
     startCook: startCook,
     releaseCook: releaseCook,
     wheelZoom: function (dir) {

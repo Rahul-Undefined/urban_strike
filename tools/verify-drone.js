@@ -63,13 +63,20 @@ ok(S.radius < CFG.THROWS.frag.radius,
    can be scrolled to, and it deals no damage — including it made "the weakest
    weapon" zero and the assertion meaningless. */
 const weakest = Math.min.apply(null, CFG.WEAPON_ORDER
-  .filter(w => CFG.WEAPONS[w].type !== 'melee' && !CFG.WEAPONS[w].radius && !CFG.WEAPONS[w].gear)
+  .filter(w => CFG.WEAPONS[w].type !== 'melee' && !CFG.WEAPONS[w].radius && !CFG.WEAPONS[w].gear && !CFG.WEAPONS[w].flame)   /* v2.22: the flamethrower is a stream — its unit is a second of fire, below */
   .map(w => CFG.WEAPONS[w].dmg * (CFG.WEAPONS[w].pellets || 1)));
 /* v1.0z (Rahul: "shooting it down thoda competitive karo"): 45 -> 110 hp. The
    old rule — two hits from the weakest gun — is exactly the tap-kill he asked
    to lose. The new bar: a full magazine of the weakest gun still downs it. */
 ok(S.hp > weakest * 2 && S.hp <= weakest * 4,
   'a drone takes three or four hits from the weakest gun — a burst, not a tap, and not a chore [drone ' + S.hp + ' hp, weakest shot ' + weakest + ']');
+/* v2.22: the flamethrower burns one down with the stream — a shot's worth a shot, ten shots a second */
+{
+  const FWd = CFG.WEAPONS.flamer, sysD = require('fs').readFileSync(require('path').join(__dirname, '..', 'public/src/weapons/system.js'), 'utf8');
+  const secs = Math.ceil(S.hp / FWd.dmg) / (FWd.rpm / 60);
+  ok(secs >= 0.8 && secs <= 1.6 && /Net\.droneHit\(dr\.id, w\.dmg\);/.test(sysD),
+    'the flamethrower answers a drone too: one caught in the stream burns down in ' + secs.toFixed(1) + ' s of flame [' + Math.ceil(S.hp / FWd.dmg) + ' shots of ' + FWd.dmg + ']');
+}
 ok(S.lockSec > 0, 'there is a lock phase, which is when the warning lands');
 ok(S.armSec > 0, 'it cannot be shot down before it clears the launcher');
 ok(S.maxLifeSec > 0 && S.maxLifeSec < 60, 'it never loiters forever [' + S.maxLifeSec + 's]');

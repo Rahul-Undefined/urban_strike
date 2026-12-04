@@ -109,6 +109,7 @@ module.exports = function initBotNav(ctx) {
     const L = cellList(nav, x, z); if (!L) return false;
     const cols = nav.cols;
     for (let i = 0; i < L.length; i++) {
+      if (nav.dead && nav.dead[L[i]]) continue;            // v2.21: a roof that has come down is not a roof
       const c = cols[L[i]];
       if (c[1] < feetY + 1.8 || c[1] > feetY + 9) continue;
       if (x > c[0] && x < c[3] && z > c[2] && z < c[5]) return true;
@@ -131,22 +132,67 @@ module.exports = function initBotNav(ctx) {
       const L = nav.grid[k]; if (!L) continue;
       for (let i = 0; i < L.length; i++) {
         const ci = L[i]; if (st[ci] === sn) continue; st[ci] = sn;
-        const c = cols[ci];
-        let t0 = 0, t1 = 1, hit = true;
-        for (let ax3 = 0; ax3 < 3; ax3++) {
-          const o = ax3 === 0 ? ax : ax3 === 1 ? ay : az, dd = ax3 === 0 ? dx : ax3 === 1 ? dy : dz;
-          const lo = c[ax3], hi = c[ax3 + 3];
-          if (Math.abs(dd) < 1e-9) { if (o < lo || o > hi) { hit = false; break; } }
-          else {
-            let ta = (lo - o) / dd, tb = (hi - o) / dd; if (ta > tb) { const q = ta; ta = tb; tb = q; }
-            if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
-            if (t0 > t1) { hit = false; break; }
-          }
-        }
-        if (hit && t1 > 0.002 && t0 < 0.998) return false;
+        if (nav.dead && nav.dead[ci]) continue;            // v2.21: part of a building that has come down
+        if (segBox(cols[ci], ax, ay, az, dx, dy, dz)) return false;
       }
     }
+    /* v2.21: the mounds fallen buildings left (a fork's own; each is tried against its outline first) */
+    if (nav.mounds) for (let m = 0; m < nav.mounds.length; m++) {
+      const M = nav.mounds[m];
+      if (!segBox(M.box, ax, ay, az, dx, dy, dz)) continue;
+      for (let i = 0; i < M.boxes.length; i++) if (segBox(M.boxes[i], ax, ay, az, dx, dy, dz)) return false;
+    }
     return true;
+  }
+  /* does the segment a -> a + d pass through box c? */
+  function segBox(c, ax, ay, az, dx, dy, dz) {
+    let t0 = 0, t1 = 1;
+    for (let ax3 = 0; ax3 < 3; ax3++) {
+      const o = ax3 === 0 ? ax : ax3 === 1 ? ay : az, dd = ax3 === 0 ? dx : ax3 === 1 ? dy : dz;
+      const lo = c[ax3], hi = c[ax3 + 3];
+      if (Math.abs(dd) < 1e-9) { if (o < lo || o > hi) return false; }
+      else {
+        let ta = (lo - o) / dd, tb = (hi - o) / dd; if (ta > tb) { const q = ta; ta = tb; tb = q; }
+        if (ta > t0) t0 = ta; if (tb < t1) t1 = tb;
+        if (t0 > t1) return false;
+      }
+    }
+    return t1 > 0.002 && t0 < 0.998;
+  }
+
+  /* ===== v2.21 - THE GROUND CHANGES UNDER ONE ROOM =====
+     The graph and the collider grid belong to the MAP: every room playing it shares them. When a building comes
+     down in one Bot Ops room, that room gets a FORK — the same graph read through three overlays of its own:
+       dead    colliders that are no longer there (line of sight passes, a roof is not a roof)
+       nblock  nodes nobody may stand on or path through: the building's floors, its stairs, the mound itself
+       mounds  what is left, for line of sight
+     and its own scratch (the search and stamp arrays), so two rooms never read each other's marks. */
+  function fork(nav) {
+    if (nav.shared) return nav;
+    const f = Object.create(nav);
+    f.shared = nav;
+    f.dead = new Uint8Array(nav.cols.length); f.nblock = new Uint8Array(nav.n); f.mounds = [];
+    f.stamp = new Uint32Array(nav.cols.length); f.stampN = 1;
+    f.gScore = new Float32Array(nav.n); f.came = new Int32Array(nav.n); f.sStamp = new Uint32Array(nav.n); f.closed = new Uint32Array(nav.n); f.sId = 1;
+    f.perches = nav.perches.slice(); f.high = nav.high.slice();
+    return f;
+  }
+  /* a structure has fallen: `cols` its colliders, `owns(x, z)` true on its footprint, `box` its outline, `boxes` its mound */
+  function collapse(f, cols, owns, box, boxes) {
+    if (!f.shared) return 0;
+    for (let i = 0; i < cols.length; i++) f.dead[cols[i]] = 1;
+    let n = 0;
+    const a0 = Math.max(0, Math.floor((box[0] - 1 - f.x0) / NS)), a1 = Math.min(f.w - 1, Math.floor((box[3] + 1 - f.x0) / NS));
+    const b0 = Math.max(0, Math.floor((box[2] - 1 - f.z0) / NS)), b1 = Math.min(f.d - 1, Math.floor((box[5] + 1 - f.z0) / NS));
+    for (let b = b0; b <= b1; b++) for (let a = a0; a <= a1; a++) {
+      const cell = b * f.w + a;
+      if (f.first[cell] < 0 || !owns(cx(f, cell), cz(f, cell))) continue;
+      for (let k = f.first[cell]; k >= 0; k = f.nnext[k]) { if (!f.nblock[k]) { f.nblock[k] = 1; n++; } }
+    }
+    let top = 0; for (let i = 0; i < boxes.length; i++) if (boxes[i][4] > top) top = boxes[i][4];
+    f.mounds.push({ box: [box[0] - 1, 0, box[2] - 1, box[3] + 1, top, box[5] + 1], boxes: boxes });
+    f.perches = f.perches.filter(k => !f.nblock[k]); f.high = f.high.filter(k => !f.nblock[k]);
+    return n;
   }
 
   /* ---- nodes ---- */
@@ -162,8 +208,10 @@ module.exports = function initBotNav(ctx) {
      explicit links, never by being a similar height to the cell next door. */
   function nodeIn(nav, cell, h, tol, any) {
     let best = -1, bd = tol;
+    const nb = nav.nblock;
     for (let n = nav.first[cell]; n >= 0; n = nav.nnext[n]) {
       if (!any && (nav.nflag[n] & 1)) continue;
+      if (nb && nb[n]) continue;                           // v2.21: under a building that has come down
       const d = Math.abs(nav.nh[n] - h); if (d <= bd) { bd = d; best = n; }
     }
     return best;
@@ -345,7 +393,7 @@ module.exports = function initBotNav(ctx) {
         const na = a + da, nb = b + db;
         if (na < 0 || nb < 0 || na >= nav.w || nb >= nav.d) continue;
         for (let n = nav.first[nb * nav.w + na]; n >= 0; n = nav.nnext[n]) {
-          if ((nav.nflag[n] & 1) || (nav.reach && !nav.reach[n])) continue;
+          if ((nav.nflag[n] & 1) || (nav.reach && !nav.reach[n]) || (nav.nblock && nav.nblock[n])) continue;
           const dy = Math.abs(nav.nh[n] - y);
           if (yTol !== undefined && dy > yTol) continue;
           const sc = Math.hypot(da, db) * NS + dy * 2;
@@ -363,7 +411,7 @@ module.exports = function initBotNav(ctx) {
     const cell = nav.ncell[n], h = nav.nh[n], w = nav.w, a = cell % w, b = (cell - a) / w;
     let cnt = 0, orth = 0;
     const LK = nav.links.get(n);
-    if (LK) for (let i = 0; i < LK.length; i++) { out[cnt++] = LK[i]; out[cnt++] = 8; }
+    if (LK) for (let i = 0; i < LK.length; i++) { if (nav.nblock && nav.nblock[LK[i]]) continue; out[cnt++] = LK[i]; out[cnt++] = 8; }
     if (nav.nflag[n] & 1) return cnt;
     for (let k = 0; k < 8; k++) {
       const na = a + NB[k][0], nb = b + NB[k][1];
@@ -449,7 +497,7 @@ module.exports = function initBotNav(ctx) {
     for (let t = 0; t < 24; t++) {
       const a = rnd() * Math.PI * 2, r = rMin + rnd() * (rMax - rMin);
       const c = cellOf(nav, x + Math.cos(a) * r, z + Math.sin(a) * r); if (c < 0) continue;
-      for (let n = nav.first[c]; n >= 0; n = nav.nnext[n]) if (!(nav.nflag[n] & 1) && nav.reach[n] && (yMax === undefined || nav.nh[n] <= yMax)) return n;
+      for (let n = nav.first[c]; n >= 0; n = nav.nnext[n]) if (!(nav.nflag[n] & 1) && nav.reach[n] && !(nav.nblock && nav.nblock[n]) && (yMax === undefined || nav.nh[n] <= yMax)) return n;
     }
     return -1;
   }
@@ -460,7 +508,7 @@ module.exports = function initBotNav(ctx) {
   function below(nav, x, z, y) {
     const c = cellOf(nav, x, z); if (c < 0) return -1;
     let best = -1, bh = -1e9;
-    for (let n = nav.first[c]; n >= 0; n = nav.nnext[n]) if (!(nav.nflag[n] & 1) && nav.reach[n] && nav.nh[n] <= y && nav.nh[n] > bh) { bh = nav.nh[n]; best = n; }
+    for (let n = nav.first[c]; n >= 0; n = nav.nnext[n]) if (!(nav.nflag[n] & 1) && nav.reach[n] && !(nav.nblock && nav.nblock[n]) && nav.nh[n] <= y && nav.nh[n] > bh) { bh = nav.nh[n]; best = n; }
     return best;
   }
   /* standing on a flight (and not on a floor that happens to share the cell) */
@@ -469,5 +517,5 @@ module.exports = function initBotNav(ctx) {
     return n >= 0 && (nav.nflag[n] & 1) === 1 && nodeAt(nav, x, z, y, 0.3, false) < 0;
   }
   return { get, ensure, buildSync, los, nodeAt, nearest, posOf, path, smooth, walkLine, randomNear, heightAt, below, roofed, isStair,
-           neighbours, NS, STEP, _cache: cache };
+           neighbours, NS, STEP, _cache: cache, fork, collapse };
 };

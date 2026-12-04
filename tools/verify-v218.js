@@ -168,7 +168,7 @@ console.log('--- B. mines and C4 ---');
 console.log('--- C. the wiring ---');
 {
   const sv = read('server.js'), sy = read('public/src/weapons/system.js');
-  const hit = sv.slice(sv.indexOf("socket.on('hit'"), sv.indexOf("socket.on('hit'") + 2600);
+  const hit = sv.slice(sv.indexOf("socket.on('hit'"), sv.indexOf("socket.on('hit'") + 4600);   /* v2.20: the handler opens with the dead-thrower rule now */
   ok(/if \(d\.w === 'frag' && Vehicles\.riding\(room, victim\.id\)\) return;/.test(hit), 'the server refuses a frag\'s damage claim on anyone aboard a vehicle');
   const th = sv.slice(sv.indexOf("socket.on('throw'"), sv.indexOf("socket.on('hit'"));
   ok(/if \(d && d\.type === 'frag'\) \{ const bp = room\.players\.get\(socket\.id\); if \(bp\) bp\.blastCredit = Math\.min\(8, \(bp\.blastCredit \| 0\) \+ 1\); \}/.test(th), 'a relayed frag leaves one blast credit (at most 8 held)');

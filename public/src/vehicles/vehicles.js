@@ -758,7 +758,7 @@ var Vehicles = (function () {
   /* one parked vehicle: kind, paint, where, the model's turn about y (its nose is -z), and a stretch to fit the footprint */
   function prop(kind, color, x, z, rotY, sx, sy, sz, y) {
     if (!PROP_BUILD[kind]) return false;
-    propList.push({ kind: kind, color: color, x: x, y: y || 0, z: z, ry: rotY || 0, sx: sx || 1, sy: sy || 1, sz: sz || 1 });
+    propList.push({ kind: kind, color: color, x: x, y: y || 0, z: z, ry: rotY || 0, sx: sx || 1, sy: sy || 1, sz: sz || 1, state: 0, inst: null, signs: null, fire: null });
     return true;
   }
   /* the world is built: draw them */
@@ -798,7 +798,8 @@ var Vehicles = (function () {
         for (an in base.attributes) g.setAttribute(an, base.attributes[an]);
         g.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, 1.5, cz), rad + 7);
         var im = new THREE.InstancedMesh(g, propMats[name] || propMats.matt, L.length);
-        for (i = 0; i < L.length; i++) { im.setMatrixAt(i, mat4(L[i])); if (name === 'paint') im.setColorAt(i, col.setHex(L[i].color)); }
+        /* every layer carries a colour per copy (white = as painted), so a copy can be burnt black later (v2.20) */
+        for (i = 0; i < L.length; i++) { im.setMatrixAt(i, mat4(L[i])); im.setColorAt(i, name === 'paint' ? col.setHex(L[i].color) : col.setHex(0xffffff)); (L[i].inst || (L[i].inst = [])).push({ im: im, i: i, layer: name }); }
         im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
         im.castShadow = shadows && name !== 'glass'; im.receiveShadow = false; im.matrixAutoUpdate = false; im.updateMatrix();
         im.userData.prop = kind; im.userData.sharedGeo = true;
@@ -812,7 +813,7 @@ var Vehicles = (function () {
         var dm = new THREE.InstancedMesh(pg, signTexture(d.kind, d.text).mat, A.length);
         q.setFromEuler(e.set(0, d.ry, 0)); l4.compose(v.set(d.x, d.y, d.z), q, sc.set(1, 1, 1));
         var local = l4.clone();
-        for (i = 0; i < A.length; i++) dm.setMatrixAt(i, mat4(A[i]).multiply(local));
+        for (i = 0; i < A.length; i++) { dm.setMatrixAt(i, mat4(A[i]).multiply(local)); (A[i].signs || (A[i].signs = [])).push({ im: dm, i: i }); }
         dm.instanceMatrix.needsUpdate = true; dm.frustumCulled = false; dm.matrixAutoUpdate = false; dm.updateMatrix();
         dm.userData.prop = k; dm.userData.sharedGeo = true; dm.userData.sign = true;
         sceneRef.add(dm); propMeshes.push(dm); made++;
@@ -820,6 +821,170 @@ var Vehicles = (function () {
     }
     return made;
   }
+  /* ===== v2.20 - BOT OPS HAVOC, AS SEEN =====
+     Rahul: "first drop mei car ya bus mei fire hona chahiye phir woh bhi blast
+     hona chahiye next blast mei aur dhuaa nikalte rehna chahiye pure match
+     mei." The server decides (server/lib/havoc.js) and says so in 'havoc'
+     messages; this draws it. A vehicle that is BURNING carries a fire on its
+     body — a driving one takes it wherever it goes. One that has BLOWN UP is
+     the biggest blast in the game, and what is left is a burnt-out husk,
+     settled on its rims and leaning, with a column of smoke over it for the
+     rest of the match. A parked vehicle is burnt where it stands (its copy in
+     the instanced mesh is recoloured and re-posed); a driving one is replaced
+     by a husk of its own. Somebody who joins late is sent the same state. */
+  var havoc = null, husks = [], huskLog = [], wreckMats = null;
+  var FIRE_R = { car: 1.9, police: 1.9, van: 2.2, truck: 3.0, bus: 3.6, bike: 1.0, auto: 1.3, tank: 2.6 };
+  function havocOn() { return !!havoc; }
+  /* the size of the thing that burns, for FX.fire's `hull`: a parked copy from its model, a driving vehicle from its type */
+  function propHull(p) {
+    var b = null; try { b = propDef(p.kind).box; } catch (err) { b = null; }
+    if (!b) { var r = FIRE_R[p.kind] || 2; return { hw: r * 0.5, hl: r, top: 1.5, ry: p.ry }; }
+    return { hw: (b[3] - b[0]) / 2 * p.sx, hl: (b[5] - b[2]) / 2 * p.sz, top: b[4] * p.sy, ry: p.ry };
+  }
+  function typeHull(type, ry) {
+    var T = typeof CFG !== 'undefined' && CFG.VEHICLES && CFG.VEHICLES.types ? CFG.VEHICLES.types[type] : null;
+    return T ? { hw: T.wid / 2, hl: T.len / 2, top: T.hgt, ry: -ry } : { hw: 1, hl: 2, top: 1.5, ry: -ry };
+  }
+  function propFire(i) {
+    var p = propList[i]; if (!p || p.state) return;
+    p.state = 1;
+    if (typeof FX !== 'undefined' && FX.fire) p.fire = FX.fire(new THREE.Vector3(p.x, p.y, p.z), FIRE_R[p.kind] || 2, 1e9, { bare: true, hull: propHull(p) });
+  }
+  function propWreck(i, quiet, msg) {
+    var p = propList[i]; if (!p || p.state === 2) return;
+    p.state = 2;
+    var F = typeof FX !== 'undefined' ? FX : null, big = p.kind === 'bus' || p.kind === 'truck';
+    if (p.fire && F) F.fireStop(p.fire); p.fire = null;
+    /* burnt, on its rims, leaning */
+    var a = (i * 2654435761) >>> 0, lean = ((a % 100) / 100 - 0.5) * 0.16, pitch = (((a >> 8) % 100) / 100 - 0.5) * 0.05;
+    var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(lean, p.ry, pitch, 'YXZ'), col = new THREE.Color();
+    m4.compose(new THREE.Vector3(p.x, p.y - 0.09, p.z), q.setFromEuler(e), new THREE.Vector3(p.sx, p.sy * 0.93, p.sz));
+    /* (what each copy was is kept — the map is not rebuilt between two matches on it, and the next one starts with the city whole) */
+    (p.inst || []).forEach(function (n) {
+      if (!n.m0) { n.m0 = new THREE.Matrix4(); n.im.getMatrixAt(n.i, n.m0); n.c0 = new THREE.Color(); n.im.getColorAt(n.i, n.c0); }
+      n.im.setMatrixAt(n.i, m4); n.im.setColorAt(n.i, col.setHex(n.layer === 'paint' ? 0x191614 : n.layer === 'glass' ? 0x1c1c1c : 0x4a4540));
+      n.im.instanceMatrix.needsUpdate = true; if (n.im.instanceColor) n.im.instanceColor.needsUpdate = true;
+    });
+    var none = new THREE.Matrix4().makeScale(0, 0, 0);
+    (p.signs || []).forEach(function (n) { if (!n.m0) { n.m0 = new THREE.Matrix4(); n.im.getMatrixAt(n.i, n.m0); } n.im.setMatrixAt(n.i, none); n.im.instanceMatrix.needsUpdate = true; });   // the plates burnt off
+    if (F && F.smoker) F.smoker(new THREE.Vector3(p.x, p.y + (big ? 2.2 : 1.3), p.z), big ? 1.8 : 1.25);
+    if (quiet || !F) return;
+    var c = msg && msg.p ? new THREE.Vector3(msg.p[0], msg.p[1], msg.p[2]) : new THREE.Vector3(p.x, 1, p.z);
+    if (F.vehicleBlast) F.vehicleBlast(c, havoc ? havoc.r : 50, big);
+    if (F.fire) F.fire(new THREE.Vector3(p.x, p.y, p.z), (FIRE_R[p.kind] || 2) * 0.9, 16, { bare: true, k: 0.6, hull: propHull(p) });           // what is left of it burns down
+    if (typeof AudioSys !== 'undefined' && AudioSys.explosion) AudioSys.explosion(c, true);
+    if (msg && msg.mark && typeof Marks !== 'undefined') Marks.add(msg.mark);
+  }
+  /* ===== v2.21 - BUILDINGS COME DOWN (Bot Ops, Urban Small) =====
+     The server says which structure took a blast ('hit') and which has fallen ('fall'). World.collapse takes the
+     building out of the map and puts its mound in; FX shows it going. A vehicle parked inside it is buried with it. */
+  function propBury(i) {
+    var p = propList[i]; if (!p) return;
+    if (p.fire && typeof FX !== 'undefined' && FX.fireStop) FX.fireStop(p.fire);
+    p.fire = null; p.state = 2;
+    var none = new THREE.Matrix4().makeScale(0, 0, 0);
+    (p.inst || []).concat(p.signs || []).forEach(function (n) { if (!n.m0) { n.m0 = new THREE.Matrix4(); n.im.getMatrixAt(n.i, n.m0); if (n.layer) { n.c0 = new THREE.Color(); n.im.getColorAt(n.i, n.c0); } } n.im.setMatrixAt(n.i, none); n.im.instanceMatrix.needsUpdate = true; });
+  }
+  function near(x, z, r) { return typeof PlayerCtl === 'undefined' || !PlayerCtl.pos || Math.hypot(PlayerCtl.pos.x - x, PlayerCtl.pos.z - z) <= r; }
+  function structHit(msg) {
+    if (typeof FX !== 'undefined' && FX.structHit) FX.structHit(msg.p, msg.n, msg.of);
+    if (msg.p && near(msg.p[0], msg.p[2], 70) && typeof UI !== 'undefined' && UI.toast) UI.toast('BUILDING HIT \u00b7 ' + msg.n + ' / ' + msg.of);
+  }
+  function structFall(id, box, pk, quiet) {
+    if (typeof World === 'undefined' || !World.collapse) return;
+    var info = World.collapse(id, box || null); if (!info) return;
+    var SR = World.structs ? World.structs() : null, i;
+    /* whatever was parked inside it: the server's list when there is one, else (a late joiner) by where it stood */
+    if (pk) for (i = 0; i < pk.length; i++) propBury(pk[i]);
+    else if (SR && typeof Structures !== 'undefined') for (i = 0; i < propList.length; i++) if (Structures.at(SR, propList[i].x, propList[i].z) === info.id) propBury(i);
+    if (typeof Minimap !== 'undefined' && Minimap.invalidate && Minimap.init) { try { Minimap.invalidate(); Minimap.init(); } catch (e) { /* the map is dressing */ } }   // it is off the map too
+    var F = typeof FX !== 'undefined' ? FX : null;
+    if (F && F.smoker) F.smoker(new THREE.Vector3(info.center[0], (info.moundTop || 1) + 0.4, info.center[2]), Math.max(1.6, Math.min(3, Math.sqrt(info.area) * 0.16)));
+    if (quiet || !F || !F.collapse) return;
+    F.collapse(info);
+    if (near(info.center[0], info.center[2], 160) && typeof UI !== 'undefined' && UI.toast) UI.toast('BUILDING DOWN', true);
+  }
+  /* the husk a driving vehicle leaves: w = [type, x, y, z, ry, id] */
+  function husk(w, quiet, msg) {
+    if (!w || !scene) return;
+    huskLog.push(w);
+    var type = w[0], F = typeof FX !== 'undefined' ? FX : null, at = new THREE.Vector3(w[1], w[2], w[3]), big = type === 'bus' || type === 'tank';
+    var kind = type === 'car' ? 'car' : type === 'bus' ? 'bus' : null;
+    if (kind && typeof document !== 'undefined') {
+      try {
+        if (!wreckMats) wreckMats = { paint: new THREE.MeshLambertMaterial({ color: 0x191614 }), matt: new THREE.MeshLambertMaterial({ vertexColors: true, color: 0x4a4540 }), glass: new THREE.MeshLambertMaterial({ color: 0x0c0c0c, side: THREE.DoubleSide }) };
+        var def = propDef(kind), g = new THREE.Group(), n, a = ((w[5] | 0) * 2654435761) >>> 0;
+        for (n in def.layers) { var mm = new THREE.Mesh(def.layers[n], wreckMats[n] || wreckMats.matt); mm.userData.sharedGeo = true; mm.castShadow = true; g.add(mm); }
+        g.rotation.order = 'YXZ'; g.rotation.set(((a % 100) / 100 - 0.5) * 0.16, -w[4], (((a >> 8) % 100) / 100 - 0.5) * 0.05);
+        g.position.set(w[1], w[2] - 0.09, w[3]); g.scale.set(1, 0.93, 1);
+        scene.add(g); husks.push(g);
+      } catch (err) { /* a husk is dressing */ }
+    }
+    if (F && F.smoker) F.smoker(new THREE.Vector3(w[1], w[2] + (big ? 2.2 : 1.2), w[3]), big ? 1.8 : 1.2);
+    if (quiet || !F) return;
+    var c = msg && msg.p ? new THREE.Vector3(msg.p[0], msg.p[1], msg.p[2]) : at;
+    if (F.vehicleBlast) F.vehicleBlast(c, havoc ? havoc.r : 50, big);
+    if (F.fire) F.fire(new THREE.Vector3(w[1], w[2], w[3]), (FIRE_R[type] || 2) * 0.9, 16, { bare: true, k: 0.6, hull: typeHull(type, w[4]) });
+    if (typeof AudioSys !== 'undefined' && AudioSys.explosion) AudioSys.explosion(c, true);
+  }
+  function driveFire(veh) {
+    if (!veh || veh.burn || typeof FX === 'undefined' || !FX.fire) return;
+    veh.burn = FX.fire(new THREE.Vector3(veh.x, veh.y, veh.z), FIRE_R[veh.type] || 2, 1e9, { bare: true, hull: typeHull(veh.type, veh.ry) });
+  }
+  /* the match starts (or I join one): snap is the server's Havoc.snapshot, or null outside Bot Ops */
+  function havocStart(snap) {
+    for (var h = 0; h < husks.length; h++) if (husks[h].parent) husks[h].parent.remove(husks[h]);
+    husks = []; huskLog = [];
+    /* the parked vehicles are whole again (their fires and smoke went with FX's reset) */
+    for (var k = 0; k < propList.length; k++) {
+      var pr = propList[k]; if (!pr.state) continue;
+      (pr.inst || []).forEach(function (n) { if (!n.m0) return; n.im.setMatrixAt(n.i, n.m0); n.im.setColorAt(n.i, n.c0); n.im.instanceMatrix.needsUpdate = true; if (n.im.instanceColor) n.im.instanceColor.needsUpdate = true; n.m0 = null; });
+      (pr.signs || []).forEach(function (n) { if (!n.m0) return; n.im.setMatrixAt(n.i, n.m0); n.im.instanceMatrix.needsUpdate = true; n.m0 = null; });
+      pr.state = 0; pr.fire = null;
+    }
+    havoc = snap ? { r: snap.r || 50, pendingFire: {} } : null;
+    if (!snap) return;
+    var i;
+    /* v2.21: the buildings that are already down, first — a vehicle buried under one is not also drawn as a wreck */
+    if (snap.st && typeof World !== 'undefined' && World.structs && World.structs()) {
+      var SL = World.structs().list;
+      for (i = 0; i < snap.st.length && i < SL.length; i++) if (snap.st[i] >= SL[i].need) structFall(i, null, null, true);
+    }
+    if (snap.pk) for (i = 0; i < snap.pk.length; i++) { if (snap.pk[i] === 1) propFire(i); else if (snap.pk[i] === 2 && propList[i] && propList[i].state !== 2) propWreck(i, true); }
+    if (snap.fire) for (i = 0; i < snap.fire.length; i++) { var v = list[snap.fire[i]]; if (v) driveFire(v); else havoc.pendingFire[snap.fire[i]] = 1; }
+    if (snap.wrecks) for (i = 0; i < snap.wrecks.length; i++) husk(snap.wrecks[i], true);
+  }
+  /* The black-screen rescue rebuilds the world mid-match, and with it every parked vehicle, whole. havocSnap is what
+     this client knows (the same shape as the server's snapshot); havocRedo puts it back on the new copies. */
+  function havocSnap() {
+    if (!havoc) return null;
+    var fire = [], id;
+    for (id in list) if (list[id] && list[id].burn) fire.push(+id);
+    var st = null, SR = typeof World !== 'undefined' && World.structs ? World.structs() : null;
+    if (SR) st = SR.list.map(function (q) { return q.down ? q.need : 0; });
+    return { r: havoc.r, pk: propList.map(function (p) { return p.state; }), fire: fire, wrecks: huskLog.slice(), st: st };
+  }
+  function havocRedo(snap) {
+    if (!snap) return;
+    if (typeof FX !== 'undefined' && FX.hullFxReset) FX.hullFxReset();
+    for (var id in list) if (list[id]) list[id].burn = null;
+    for (var k = 0; k < propList.length; k++) { propList[k].state = 0; propList[k].fire = null; }
+    havocStart(snap);
+  }
+  function onHavoc(msg) {
+    if (!msg) return;
+    if (!havoc) havoc = { r: 50, pendingFire: {} };
+    try {
+      if (msg.k === 's') { if (msg.t === 'hit') structHit(msg); else if (msg.t === 'fall') structFall(msg.id, msg.b, msg.pk || [], false); }
+      else if (msg.t === 'fire') {
+        if (msg.k === 'p') propFire(msg.id);
+        else { var v = list[msg.id]; if (v) driveFire(v); else havoc.pendingFire[msg.id] = 1; }
+      } else if (msg.t === 'boom') {
+        if (msg.k === 'p') propWreck(msg.id, false, msg); else husk(msg.w, false, msg);
+      }
+    } catch (err) { if (typeof console !== 'undefined') console.error('[havoc]', err); }
+  }
+
   /* built once per type and colour; every vehicle that has it shares the geometry */
   var modelDefs = {}, signGeos = {};
   function defOf(type, color) {
@@ -950,6 +1115,7 @@ var Vehicles = (function () {
   }
   function drop(veh) {
     if (!veh) return;
+    if (veh.burn && typeof FX !== 'undefined' && FX.fireStop) { FX.fireStop(veh.burn); veh.burn = null; }   /* v2.20 */
     if (veh.group) {
       if (veh.group.parent) veh.group.parent.remove(veh.group);
       /* v2.18: nothing to dispose — every geometry of a model is shared by all vehicles of its type and colour */
@@ -960,6 +1126,7 @@ var Vehicles = (function () {
   function reset() {
     for (var id in list) drop(list[id]);
     list = {};
+    havoc = null;                 /* v2.20: havocStart says again, with the match */
     mine = null;
     mySeat = -1;
     nearest = null;
@@ -1027,11 +1194,11 @@ var Vehicles = (function () {
     try {
       if (msg && msg.p) {
         var at = new THREE.Vector3(msg.p[0], msg.p[1] + 1, msg.p[2]);
-        if (typeof FX !== 'undefined') {
+        if (typeof FX !== 'undefined' && !havoc) {             /* v2.20: in Bot Ops the explosion is the 'havoc' message's — a far bigger one */
           if (FX.explosion) FX.explosion(at, 7);
           if (FX.groundFire) FX.groundFire(new THREE.Vector3(msg.p[0], msg.p[1] + 0.1, msg.p[2]), 2.6, 7);   // the wreck burns for a while
         }
-        if (typeof AudioSys !== 'undefined' && AudioSys.explosion) AudioSys.explosion(at, true);
+        if (typeof AudioSys !== 'undefined' && AudioSys.explosion && !havoc) AudioSys.explosion(at, true);
         if (msg.mark && typeof Marks !== 'undefined') Marks.add(msg.mark);   /* v2.19: and the ground under it stays burnt */
       }
     } catch (err) { /* the effect is cosmetic */ }
@@ -1442,6 +1609,11 @@ var Vehicles = (function () {
       if (beams && beams.visible !== !!veh.lit) beams.visible = !!veh.lit;
       animate(veh, dt, nowT);                                 // v2.18: wheels, steering, doors
       smoke(veh, nowT);
+      /* v2.20: a burning vehicle takes its fire with it */
+      if (havoc) {
+        if (havoc.pendingFire[veh.id]) { delete havoc.pendingFire[veh.id]; driveFire(veh); }
+        if (veh.burn) { veh.burn.grp.position.set(veh.x, veh.y, veh.z); veh.burn.grp.rotation.y = -veh.ry; }
+      }
       if (veh.seats) for (var sk = 0; sk < veh.seats.length; sk++) if (veh.seats[sk]) riders[veh.seats[sk]] = veh.id;
       if (!mine && pos && freeSeat(veh) >= 0) {
         var gap = Math.hypot(veh.x - pos.x, veh.z - pos.z) - veh.T.len / 2;
@@ -1619,6 +1791,7 @@ var Vehicles = (function () {
            canFire: canFire, aimPenalty: aimPenalty, muzzle: muzzle, ridden: function () { return mine; },
            driving: function () { return !!mine && mySeat === 0; },
            prop: prop, propsBegin: propsBegin, propsBuild: propsBuild,   /* v2.19: the city's parked vehicles */
+           havocStart: havocStart, onHavoc: onHavoc, havocOn: havocOn, havocSnap: havocSnap, havocRedo: havocRedo, _husks: function () { return husks; },   /* v2.20: Bot Ops — they burn and blow up */
            _props: function () { return propList; }, _propMeshes: function () { return propMeshes; }, _propDef: propDef,
            _list: function () { return list; }, _seat: function () { return mySeat; }, _gauge: gauge, _dial: DIAL, _dialAt: dialAt, _dialStep: dialStep, _build: buildModel, _enterMs: enterMs, _mount: mount, _hullFree: hullFree, _exitSpot: exitSpot };
 })();

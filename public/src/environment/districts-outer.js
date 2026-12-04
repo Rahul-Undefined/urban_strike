@@ -433,9 +433,10 @@ World._buildPart5 = function (T) {
     var VGLASS = M.vGlass, VWHEEL = M.tire, VLF = M.headlight, VLR = M.taillight;
     var RY = ry, CC = Math.cos(ry), SS = Math.sin(ry);
     function OFF(dx, dz) { return [x + dx * CC - dz * SS, z + dx * SS + dz * CC]; }
+    var c0 = World.colliders.length, tint = m === M.rust ? 0x7a3b1f : 0x6a7078;
     if (World._props) {                 /* v2.19: the hull stays as a collider; what is seen is the sedan (lamps were toward +z) */
       box(x, 0.55, z, 1.86, 0.62, 4.15, m, { rotY: ry, ghost: true });
-      Vehicles.prop('car', m === M.rust ? 0x7a3b1f : 0x6a7078, x, z, ry + Math.PI, 1, 0.9, 0.914);
+      World._park('car', tint, x, z, ry + Math.PI, c0, 1, 0.9, 0.914);   /* v2.20: on the parked list (and drawn, through it) */
       return;
     }
     box(x, 0.55, z, 1.86, 0.62, 4.15, m, { rotY: ry });
@@ -452,6 +453,7 @@ World._buildPart5 = function (T) {
     });
     var lf = OFF(0, 2.12); box(lf[0], 0.62, lf[1], 1.5, 0.14, 0.06, VLF, { rotY: ry, collide: false });
     var lr = OFF(0, -2.12); box(lr[0], 0.62, lr[1], 1.5, 0.12, 0.06, VLR, { rotY: ry, collide: false });
+    if (World._park) World._park('car', tint, x, z, ry + Math.PI, c0, 1, 0.9, 0.914);
   }
   car(-8.8, 79, 0.06, M.metal || M.metal);
   car(8.8, 82, -0.04, M.rust);
