@@ -1,3 +1,135 @@
+# v2.26.0 (build 61) — BEFORE HE TESTS: NO WORDS FOR A BUILDING DOWN, THE CODE BOX, AND v2.25 LOOKED AT AGAIN (2026-12-04)
+
+Rahul, 4 December, on reading v2.25's notes and before playing it:
+"Extreme mode mei, bot kills human faster. Building abhi bahot jaldi gir ja
+raha h usko thora time lage waisa karo. buildong down msg bhi nahi chahiye.
+abhi tak yeh version test nahi kiya so kuch fix karna ho toh kar do phir ek
+baar mei test ho jayega. Builiding down vehicle blast kuch notification nahi
+chahiye." And, while this was being built: "Jo code paste hota h waha sirf
+show sirf 4 characters karta h lekin code 5 characters ka hota h, uska
+alignment sahi karna hai."
+
+Two of those lines could be read two ways, so he was asked, and answered:
+- "thora time lage" — MORE BLASTS before a building falls (not a slower
+  fall). v2.25 already holds that: 7 / 10 / 12, where what he had played
+  was 3 / 4 / 5. Nothing more changes.
+- "kuch notification nahi chahiye" — the pop-up goes; the kill feed's own
+  lines for somebody killed by a blast or a fall STAY.
+
+## 1. Nothing is written when a building falls or a vehicle goes up
+- "BUILDING DOWN" is gone. With v2.25's "BUILDING HIT 2 / 4" already gone,
+  the whole of Bot Ops' havoc — a vehicle catching fire, blowing up, a
+  building taking a blast, a building coming down — now writes nothing on
+  the screen. It is seen and heard.
+- A vehicle blast never had a pop-up of its own; there was nothing to
+  remove there.
+- Kept, by his answer: "[VEHICLE BLAST]" and "[COLLAPSE]" in the kill feed
+  when one of them kills somebody, and the death screen's line saying what
+  killed you and from how far.
+
+## 2. Buildings: who actually brings them down (measured)
+- No number changed. To see whether 7 / 10 / 12 "takes some time", two
+  whole ten-minute Extreme matches were run on Urban Small with a player
+  who only stands where he spawns and comes back each time he is killed:
+      v2.24 (3 / 4 / 5)     0 of 83 buildings down; the operators'
+                            grenades landed 5 hits on buildings in all
+      v2.25 (7 / 10 / 12)   0 of 83 down; 4 hits in all
+  The operators do not bring the city down. The players do: a life carries
+  8 frags and 10 mines, and a vehicle going up beside a wall counts too.
+- In his terms: one life's 8 frags were two small buildings and most of a
+  third. They are one small building now, and no middling or large one
+  falls to a single life's frags.
+
+## 3. Extreme
+- "bot kills human faster" is the reading v2.25 was built on. Confirmed;
+  nothing changes. (In the two matches above the standing player died 20
+  times in v2.24's Extreme and 25 in v2.25's.)
+
+## 4. The code box shows all five characters
+- WHY IT SHOWED FOUR. The box in the DEPLOY panel was 102 px wide, 76 px
+  inside. A code in the stencil face at 22 px with 0.28em between the
+  letters is 88 to 127 px. The field scrolled to keep the caret in view and
+  the first character went off its left edge: "WQ8MZ" read "Q8MZ"
+  (measured and filmed in the real typeface).
+- NOW. The row is the box's: JOIN is as wide as its word (70 px, was 106)
+  and the box is 138 px, 128 inside. The letters are the size they were and
+  stand closer (0.1em). The widest code there can be — WWWWW — is 122 px.
+  An indent before the first letter balances the spacing after the last,
+  so the code sits in the middle of the box instead of a little to the
+  left.
+- THE OTHER WAY FIVE BECAME FOUR. The field takes five characters, and the
+  browser cuts a paste to five BEFORE the game sees it. " WQ8MZ" — a space
+  in front, which is what selecting a word in a chat often copies — was cut
+  to " WQ8M". A paste is now cleaned first: spaces and line breaks go; out
+  of "Code: WQ8MZ" or "join my room K7P2X now" the five-character word is
+  taken. Typed, it is capitals, and nothing that is not a letter or a digit.
+
+## 5. Looked at again before he tests ("kuch fix karna ho toh kar do")
+Until now every measurement of the staging area was taken with Google Fonts
+blocked in the test browser — in fallback typefaces of other widths — and
+at window sizes worked out for a screen at Windows' 100 % scaling. Both
+were wrong for most laptops. Measured again in the game's four real
+typefaces, at the sizes Edge actually has:
+
+- A SHORT WINDOW SCROLLED AGAIN. The frame held from 700 px of height. A
+  1080p laptop at 150 % scaling gives Edge 585 px, and 650 px at Edge's own
+  90 % zoom — the very case that was asked for — so there it was the
+  scrolling page, with 823 to 919 px below the fold. The frame now holds
+  from 560 px, and under 860 px it pulls its furniture in (thinner bars, a
+  narrower settings column, the panels under the stage as a strip) so the
+  stage keeps the room:
+      window         what it is                              stage
+      2133 x 1050    1080p at 100 %, Edge at 90 %            523 px
+      1916 x 945     the same, Edge at 100 %                 434
+      1707 x 810     1080p laptop at 125 %, Edge at 90 %     463
+      1536 x 729     the same, Edge at 100 %                 382  (was 260)
+      1422 x 650     1080p laptop at 150 %, Edge at 90 %     315  (was a scrolling page)
+      1366 x 641     a 1366 x 768 laptop                     307  (was a scrolling page)
+      1280 x 585     1080p laptop at 150 %, Edge at 100 %    261  (was a scrolling page)
+  No page scrollbar at any of them, READY / START on screen. 32 runs
+  across seven rooms (Bot Ops of 4 and of 6, 1 v 1, 4 v 4, 7 v 7 in two
+  ranks, fifteen free-for-all, seven squads), no error on the console.
+- THE PLATES WERE OFF THE BOTTOM OF A SHORT STAGE. The camera was placed by
+  eye for a stage about 460 px tall. At 261 px the name plates under the
+  operators' feet were 21 px below the stage's edge, which clips. The
+  camera now looks a little lower and then stands back, only as far as it
+  takes (5.62 m instead of 5.30 at 261 px). Where everything already fits
+  — 448 px and up, which is Edge on a desktop — it stands where it stood.
+- A SMALL TEAM ROOM NEVER SHOWED ITS SIDES' NAMES. In a 1 v 1, 2 v 2 or
+  3 v 3 the two sides' headers were 46 px ABOVE the stage at any window
+  size, and so never drawn (a bigger room pushes the camera back, which is
+  why every film so far had them). The camera stands at 6.09 m for those
+  rooms and the headers are there.
+- THE NUDGE CLOUD WAS NOT DRAWN IN A SMALL ROOM. This one is v2.25's own
+  fault. The cloud stands over the nudged player's head, and in a room of
+  eight or fewer that head is at the top edge of the stage — so the whole
+  cloud was above the edge and clipped away (measured in v2.25: Bot Ops,
+  four players, 51 px over). The nudged player still got the big cloud by
+  the READY button; nobody saw the one over the avatar. v2.25's film showed
+  it working because it was shot in a room of six a side. The clouds now
+  have a layer of their own along the top of the stage, which nothing
+  clips; filmed in a Bot Ops room of four at 1916 x 962 and at 1280 x 585.
+
+## What was not done
+- The fall itself was not slowed (asked; not what he meant).
+- Still measured in Chromium, not in Edge itself. Edge is the same engine;
+  the window sizes above are Edge's, worked out from its toolbar height,
+  and a favourites bar or a taller taskbar moves them by 30-40 px. There
+  is margin for that at every size above except the last.
+- Under 560 px of height (or with no stage: no WebGL, a window under
+  900 px wide) the staging area is still the scrolling page.
+
+## Checks
+- tools/verify-v226.js, 31 checks: the havoc code writes nothing on the
+  screen; the kill feed and death screen keep their lines; the numbers; the
+  code box's rules and sums; the paste, run on ten kinds of copied text;
+  the camera rule, run at a dozen stage heights for four kinds of room (and
+  that it reproduces three positions measured in the browser to the pixel);
+  the clouds' layer.
+- tools/verify-v221.js and verify-v225.js updated where they asserted what
+  this release changes (the "BUILDING DOWN" line; 700 px).
+- tools/verify-bandwidth.js: 617 -> 620 KB gzipped, itemised there.
+
 # v2.25.0 (build 60) — SIX THINGS AFTER PLAYING v2.24 (2026-12-04)
 
 Rahul, 4 December, with a screenshot of a flattened Urban Small:

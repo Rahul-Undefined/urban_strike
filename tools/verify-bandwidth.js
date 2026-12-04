@@ -403,8 +403,18 @@ ok(pictures.length <= 2 && picBytes / 1024 <= PICTURE_BUDGET_KB,
      net, audio, config,    call and its two notes, the manual
      index.html                                                                 0.7 KB
    617 KB measured. ~8,594 -> ~8,500 fresh loads per 5 GB. Serving scripts
-   with comments stripped (617 KB -> about 355 KB) still waits for a yes. */
-const GZ_BUDGET_KB = 618;
+   with comments stripped (617 KB -> about 355 KB) still waits for a yes.
+   v2.26.0: 618 -> 621. What Rahul said on reading v2.25's notes (no words
+   for a building down), the code box that showed four characters of five,
+   and what looking again at the staging area found. 3.0 KB gz, itemised
+   (measured per file against v2.25.0):
+     ui/lineup.js           the camera that keeps the plates and the headers
+                            inside the stage; the clouds' own layer            1.3 KB
+     style.css              the short-window frame; the code box              1.2 KB
+     ui/ui.js               a pasted code, cleaned before it is cut to five   0.5 KB
+   620 KB measured. ~8,500 -> ~8,459 fresh loads per 5 GB. Serving scripts
+   with comments stripped (620 KB -> about 357 KB) still waits for a yes. */
+const GZ_BUDGET_KB = 621;
 ok(gz / 1024 <= GZ_BUDGET_KB,
   'first load is ' + (gz / 1024).toFixed(0) + ' KB gzipped (budget ' + GZ_BUDGET_KB + ' KB)' +
   '  → ' + Math.round(5 * 1024 * 1024 / (gz / 1024)).toLocaleString() + ' fresh loads per 5 GB');

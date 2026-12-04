@@ -138,6 +138,36 @@ var Lineup = (function () {
     return out;
   }
 
+  /* ---------- v2.26: THE FRAME HOLDS WHAT IS WRITTEN ----------
+     The camera's distance and height were set by eye for a stage about 460 px tall. On a shorter one — a laptop at
+     125 % or 150 % scaling gives the whole window 585 to 730 px — the plates under the operators' feet were off the
+     bottom edge (21 px of them at 269 px), and with a small team room (1 v 1, 2 v 2) the two sides' headers were off
+     the top at ANY size (46 px over, at 461). The stage clips, so they were simply not there.
+     rowPx: where a point of the stage (height y, depth z) is drawn, in px from the top of a stage H px tall, by a
+            camera 0.42 m above the height `cy` it looks at and `d` m back — the same camera step() sets.
+     hold:  that camera, moved only as far as it takes: it looks lower or higher while there is room at the other
+            edge, and stands back when there is none. A stage where everything already fits is returned untouched.
+     Both pure. */
+  var FOOT_PX = 50, HEAD_PX = 6, HEAD_Y = 1.80, HDR_PX = 36, UP_PX = 34, LOW_PX = 86;
+  function rowPx(y, z, cy, d, H) {
+    var fy = -0.42, fz = -(d + 0.35), len = Math.sqrt(fy * fy + fz * fz), vy = y - (cy + 0.42), vz = z - d;
+    var depth = (vy * fy + vz * fz) / len, up = (vy * -fz + vz * fy) / len;
+    return H / 2 * (1 - up / (depth * Math.tan(FOV * Math.PI / 360)));
+  }
+  function hold(d, cy, H, topY, topZ, topPx, footPx) {
+    if (!(H > 60)) return { d: d, y: cy };
+    var tanH = Math.tan(FOV * Math.PI / 360);
+    for (var i = 0; i < 48; i++) {
+      var under = rowPx(-0.05, 0, cy, d, H) + footPx - (H - 1), over = 1 - (rowPx(topY, topZ, cy, d, H) - topPx);
+      if (under <= 1 && over <= 1) break;
+      var mpp = 2 * d * tanH / H;                                          // what a pixel is worth in metres, at the line
+      if (under > 1 && over < -1) cy -= Math.min(under, -over) * mpp;           // room overhead: look lower, and the line rises
+      else if (over > 1 && under < -1) cy += Math.min(over, -under) * mpp;      // room underfoot: look higher
+      else d *= 1.02;                                                      // no room either way: stand back
+    }
+    return { d: d, y: cy };
+  }
+
   /* ---------- everything below needs a browser ---------- */
   var cv = null, stage = null, ul = null, vsEl = null, screen = null;
   var renderer = null, scene = null, cam = null, raf = 0, live = false, failed = false;
@@ -147,7 +177,7 @@ var Lineup = (function () {
   var V = null, GUNS = ['ak47', 'm4a1', 'uzi', 'shotgun', 'sniper'], RIFLES = ['ak47', 'm4a1'];
   var READY = 0x5fe08a, FOV = 24, LIFE = 0.62;
   var foes = [], foeGlow = null, foeHaze = null, foeEl = null, foeRgb = '', foeEye = null, foeShown = -1;
-  var bubbles = [], menuEl = null, hoverId = null;
+  var bubbles = [], menuEl = null, hoverId = null, over = null;
 
   function hash(str) { var h = 2166136261; str = String(str || ''); for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   function angDiff(a, b) { var d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
@@ -230,6 +260,11 @@ var Lineup = (function () {
       menuEl = document.getElementById('menu-layer'); if (menuEl) menuEl.classList.add('lineup-fit');
       if (document.body) document.body.classList.add('lineup-fit');     // (the music switch in the corner steps out of the READY button's way)
       stage.addEventListener('dblclick', onDbl); stage.addEventListener('mousemove', onMove); stage.addEventListener('mouseleave', onLeave);
+      /* v2.26: the clouds' own layer. The stage clips (its light, its plates), and a cloud stands OVER a head that is
+         already at the stage's top edge — in a room of eight or fewer the whole of it was above that edge, and so not
+         drawn at all. This is a strip of no height laid exactly along the stage's top: the same origin, nothing clipped. */
+      over = document.createElement('div'); over.className = 'lineup-over';
+      if (stage.parentNode) stage.parentNode.insertBefore(over, stage);
       raf = requestAnimationFrame(frame);
       return true;
     } catch (e) { fail('start threw: ' + (e && e.message)); return false; }
@@ -249,6 +284,8 @@ var Lineup = (function () {
     try {
       for (var bi = 0; bi < bubbles.length; bi++) if (bubbles[bi].el.parentNode) bubbles[bi].el.parentNode.removeChild(bubbles[bi].el);
       bubbles = []; hoverId = null;
+      if (over && over.parentNode) over.parentNode.removeChild(over);
+      over = null;
       if (menuEl) menuEl.classList.remove('lineup-fit');
       if (document.body) document.body.classList.remove('lineup-fit');
       if (stage) { stage.removeEventListener('dblclick', onDbl); stage.removeEventListener('mousemove', onMove); stage.removeEventListener('mouseleave', onLeave); stage.style.cursor = ''; stage.removeAttribute('title'); }
@@ -561,6 +598,12 @@ var Lineup = (function () {
       var tanH = Math.tan(FOV * Math.PI / 360), need = (L.half + 0.42) / (tanH * (W / Math.max(1, H)));
       /* two ranks: further back and looking higher — the rank behind, their names over their heads, their side's header over those */
       var two = L.lines === 2, dT = Math.max(two ? 8.7 : 5.3, need), yT = two ? (groupsNow.length > 2 ? 1.02 : 1.14) : 0.82;
+      /* v2.26: ...and far enough, and looking at the right height, for the plates and the headers to be inside the stage */
+      var hdrUp = false, hdrLow = false, hk;
+      for (hk = 0; hk < headEls.length; hk++) { if (headEls[hk].low) hdrLow = true; else hdrUp = true; }
+      var fr = two ? hold(dT, yT, H, BACK_Y + (hdrUp ? 2.02 : 1.93), BACK_Z, hdrUp ? UP_PX + 24 : UP_PX, hdrLow ? LOW_PX : FOOT_PX)
+                   : hold(dT, yT, H, hdrUp ? 2.02 : HEAD_Y, 0, hdrUp ? HDR_PX : HEAD_PX, FOOT_PX);
+      dT = fr.d; yT = fr.y;
       camD += (dT - camD) * Math.min(1, dt * 2.6); camY += (yT - camY) * Math.min(1, dt * 2.6);
     }
     cam.position.set(0, camY + 0.42, camD); cam.lookAt(0, camY, -0.35);
@@ -628,7 +671,7 @@ var Lineup = (function () {
     var a = actors[id];
     if (!live || !a || !a.seen || a.state === 'out' || !el) return false;
     for (var i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].id === id) { if (bubbles[i].el.parentNode) bubbles[i].el.parentNode.removeChild(bubbles[i].el); bubbles.splice(i, 1); }   // one cloud a head
-    stage.appendChild(el); bubbles.push({ id: id, el: el, t: 0, out: false });
+    (over && over.parentNode ? over : stage).appendChild(el); bubbles.push({ id: id, el: el, t: 0, out: false });
     a.poke = 1; a.pulse = 1;
     place();
     return true;
@@ -653,6 +696,7 @@ var Lineup = (function () {
   return {
     sync: sync, stop: stop, isLive: function () { return live; }, bubble: bubble, pick: pick,
     layout: layout, SLOT: SLOT, LINE_MAX: LINE_MAX, SIDE_MAX: SIDE_MAX, VS_GAP: VS_GAP, BACK_Y: BACK_Y, BACK_Z: BACK_Z,
+    rowPx: rowPx, hold: hold, FOOT_PX: FOOT_PX, HDR_PX: HDR_PX, HEAD_Y: HEAD_Y, HEAD_PX: HEAD_PX, UP_PX: UP_PX,
     foeLayout: foeLayout, FOE_MAX: FOE_MAX, FOE_STEP: FOE_STEP, _foes: function () { return foes; },
     _actors: function () { return actors; }, _layout: function () { return L; }, _cam: function () { return cam; }, _failed: function () { return failed; },
     _step: function (dt) { lastT += dt * 1000; step(dt); place(); if (renderer) renderer.render(scene, cam); }

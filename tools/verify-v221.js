@@ -372,8 +372,8 @@ console.log('--- E. the wiring ---');
     'client: "hit" and "fall" are heard, and somebody joining late gets the fallen ones at once, quietly');
   ok(/function collapse\(info\)/.test(fx) && /function structHit\(pos, n, of\)/.test(fx) && /collapse: collapse, structHit: structHit/.test(fx) && /World\.debrisFor\(info\.id, nD\)/.test(fx) && /World\.addDeco\(deb\)/.test(fx),
     'client: the fall is drawn — charges, the building\'s own pieces dropping, dust, the pieces thrown clear (kept: they belong to the world), the mound rising');
-  ok(!/BUILDING HIT/.test(vc) && /if \(typeof FX !== 'undefined' && FX\.structHit\) FX\.structHit\(msg\.p\);/.test(vc) && /UI\.toast\('BUILDING DOWN', true\)/.test(vc) && /\[COLLAPSE\]/.test(ui) && /'A building came down ' \+ d\.hv \+ ' m from you'/.test(ui) && /'The building came down on you'/.test(ui),
-    'client: a hit is dust and no words (v2.25: "uska notification on screen nahi chahiye") — you are told when one comes DOWN, [COLLAPSE] in the feed, and what killed you on the death screen');
+  ok(!/BUILDING HIT/.test(vc) && /if \(typeof FX !== 'undefined' && FX\.structHit\) FX\.structHit\(msg\.p\);/.test(vc) && !/BUILDING DOWN/.test(vc) && /\[COLLAPSE\]/.test(ui) && /'A building came down ' \+ d\.hv \+ ' m from you'/.test(ui) && /'The building came down on you'/.test(ui),
+    'client: a hit is dust and no words (v2.25: "uska notification on screen nahi chahiye"), and a fall is no words either (v2.26: "building down msg bhi nahi chahiye") — [COLLAPSE] in the feed, and what killed you on the death screen');
   ok(/var st = null, SR = typeof World !== 'undefined' && World\.structs \? World\.structs\(\) : null;/.test(vc) && /if \(SR\) st = SR\.list\.map\(function \(q\) \{ return q\.down \? q\.need : 0; \}\);/.test(vc), 'client: the display rescue keeps which buildings are down as well');
 }
 

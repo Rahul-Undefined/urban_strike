@@ -885,7 +885,6 @@ var Vehicles = (function () {
     var none = new THREE.Matrix4().makeScale(0, 0, 0);
     (p.inst || []).concat(p.signs || []).forEach(function (n) { if (!n.m0) { n.m0 = new THREE.Matrix4(); n.im.getMatrixAt(n.i, n.m0); if (n.layer) { n.c0 = new THREE.Color(); n.im.getColorAt(n.i, n.c0); } } n.im.setMatrixAt(n.i, none); n.im.instanceMatrix.needsUpdate = true; });
   }
-  function near(x, z, r) { return typeof PlayerCtl === 'undefined' || !PlayerCtl.pos || Math.hypot(PlayerCtl.pos.x - x, PlayerCtl.pos.z - z) <= r; }
   function structHit(msg) {
     /* v2.25: dust where the blast took masonry off, and nothing written on the screen — the tally is the server's
        (Rahul: "uska notification on screen nahi chahiye woh backend pe hona chahiye") */
@@ -903,7 +902,8 @@ var Vehicles = (function () {
     if (F && F.smoker) F.smoker(new THREE.Vector3(info.center[0], (info.moundTop || 1) + 0.4, info.center[2]), Math.max(1.6, Math.min(3, Math.sqrt(info.area) * 0.16)));
     if (quiet || !F || !F.collapse) return;
     F.collapse(info);
-    if (near(info.center[0], info.center[2], 160) && typeof UI !== 'undefined' && UI.toast) UI.toast('BUILDING DOWN', true);
+    /* v2.26 — Rahul: "building down msg bhi nahi chahiye ... kuch notification nahi chahiye." Nothing is written on the
+       screen when one falls: it is seen and heard. (Who it killed is in the kill feed, as any kill is.) */
   }
   /* the husk a driving vehicle leaves: w = [type, x, y, z, ry, id] */
   function husk(w, quiet, msg) {

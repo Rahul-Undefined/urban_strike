@@ -1455,7 +1455,24 @@ var UI = (function () {
     }
     if (els['btn-join']) els['btn-join'].onclick = function () { doJoin(false); };
     if (els['join-code']) {
-      els['join-code'].addEventListener('input', function () { this.value = this.value.toUpperCase(); });
+      /* v2.26: a code is five of A-Z and 2-9 and nothing else. Pasted text is cleaned BEFORE the field's five-character
+         limit cuts it — a copied " WQ8MZ" (a space in front, a line break, "Code: WQ8MZ" out of a chat) used to be cut to
+         its first five characters, space included, and what was left was a four-letter code. */
+      var codeOnly = function (v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); };
+      /* the code in a piece of pasted text: a word of exactly five code characters (one written in capitals or with a
+         digit in it first — that is how a code is shown), else the first five characters there are */
+      var pastedCode = function (t) {
+        var words = String(t || '').split(/[^A-Za-z0-9]+/), five = /^[A-HJ-NP-Za-hj-np-z2-9]{5}$/, i;
+        for (i = 0; i < words.length; i++) if (five.test(words[i]) && (words[i] === words[i].toUpperCase())) return words[i].toUpperCase();
+        for (i = 0; i < words.length; i++) if (five.test(words[i])) return words[i].toUpperCase();
+        return codeOnly(t).slice(0, 5);
+      };
+      els['join-code'].addEventListener('paste', function (e) {
+        var t = ''; try { t = (e.clipboardData || window.clipboardData).getData('text'); } catch (x) { return; }   // no clipboard to read: the browser pastes as it always did
+        var c = pastedCode(t); if (!c) return;
+        e.preventDefault(); this.value = c;
+      });
+      els['join-code'].addEventListener('input', function () { var c = codeOnly(this.value); if (c !== this.value) this.value = c; });
       els['join-code'].addEventListener('keydown', function (e) { if (e.key === 'Enter') doJoin(false); });
     }
     if (els['btn-reclaim-yes']) els['btn-reclaim-yes'].onclick = function () {

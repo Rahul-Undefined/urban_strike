@@ -129,14 +129,14 @@ console.log('--- D. the staging area fits the window ---');
 {
   const css = read('public/css/style.css'), ln = read('public/src/ui/lineup.js'), html = read('public/index.html');
   const blk = css.slice(css.indexOf('v2.25 — THE STAGING AREA FITS THE WINDOW'), css.indexOf('v2.25 — NUDGE'));
-  ok(blk.length > 800 && /@media \(min-height: 700px\) \{/.test(blk) && /#menu-layer\.lineup-fit #screen-lobby\.lineup-on \{ width: min\(1640px, 97vw\); height: calc\(100vh - 24px\); gap: 0; \}/.test(blk) && /#menu-layer\.lineup-fit \{ padding-top: 12px; padding-bottom: 12px; \}/.test(blk),
-    '"90% zoom pe pura content dikhega": with the stage up, the staging area is a frame exactly as tall as the window (from 700 px up; below that it is the page it was)');
+  ok(blk.length > 800 && /@media \(min-height: 560px\) \{/.test(blk) && /#menu-layer\.lineup-fit #screen-lobby\.lineup-on \{ width: min\(1640px, 97vw\); height: calc\(100vh - 24px\); gap: 0; \}/.test(blk) && /#menu-layer\.lineup-fit \{ padding-top: 12px; padding-bottom: 12px; \}/.test(blk),
+    '"90% zoom pe pura content dikhega": with the stage up, the staging area is a frame exactly as tall as the window (from 560 px up since v2.26 — it was 700, which a laptop at 125 % or 150 % scaling is under; below that it is the page it was)');
   ok(/grid-template-rows: minmax\(0, 1fr\) auto; grid-template-areas: "cfg stage stage" "cfg ia ib";/.test(blk) && /grid-template-areas: "cfg stage stage stage" "cfg brief ia ib";/.test(blk) && /\.lobby-col\.roster, #menu-layer\.lineup-fit #screen-lobby\.lineup-on \.lobby-col\.intel \{ display: contents; \}/.test(blk),
     'the stage takes the row that stretches; under it one row holds the intel (and, in Bot Ops, the threat briefing beside it); the settings run down the left');
   ok(/\.lineup-stage \{ flex: 1 1 0; height: auto; min-height: 200px; \}/.test(blk) && /max-height: clamp\(128px, 19vh, 196px\); overflow-y: auto;/.test(blk) && /\.lobby-col\.cfg \{ grid-area: cfg; min-height: 0; overflow-y: auto;/.test(blk),
     'the stage gets whatever height is left; the reference panels are capped and scroll inside themselves — the page does not');
   ok(/\.lobby-actions \{ position: relative; bottom: auto; margin: 0; padding: 0; background: none;/.test(blk) && /body\.lineup-fit \.song-btn \{/.test(blk), 'READY and START are the bottom of the frame (no longer a bar floating over the page), and the music switch is out of their corner');
-  const rules = blk.slice(blk.indexOf('@media (min-height: 700px) {') + 28, blk.lastIndexOf('}')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = blk.slice(blk.indexOf('@media (min-height: 560px) {') + 28, blk.lastIndexOf('}')).replace(/\/\*[\s\S]*?\*\//g, '');
   const sels = rules.split('}').map(s => s.split('{')[0].trim()).filter(s => s && !/^@media/.test(s));
   const loose = []; sels.forEach(s => s.split(',').forEach(t => { t = t.replace(/^@media[^{]*\{/, '').trim(); if (t && !/lineup-fit/.test(t)) loose.push(t); }));
   ok(sels.length >= 14 && loose.length === 0, 'every rule of it hangs on `lineup-fit`: no stage (no WebGL, a narrow window), no frame — the list and the page are as they were' + (loose.length ? ' [' + loose.slice(0, 3).join(' | ') + ']' : ''));
