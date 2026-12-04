@@ -1207,6 +1207,24 @@ io.on('connection', (socket) => {
     p.ready = !!(d && d.v);
     pushLobby(room);   // the START gate is derived from this payload, client-side
   });
+  /* ===== v2.25 - NUDGE =====
+     Rahul: "koi player ready nahi kiya h toh uska avatar pe double click karne se uske screen pe mere taraf se
+     notification bubble dikhe ki to press ready — mai nudge karu toh mere taraf se msg jaye koi aur kare toh uske
+     taraf se jaye ... game mei hi msg cloud jaisa bubble."
+     Anybody in a staging area may nudge anybody in it who has not readied. The server says who it is from — the
+     name is the sender's own record, never what the client typed — and the whole room is told, so everybody sees
+     the bubble over the right avatar. It is a room message and nothing else: nothing leaves the game.
+     The brake: one nudge at the same player every 4 s, and one at anybody every 0.9 s. A bot, somebody who is ready,
+     somebody who has dropped, yourself, a room that is counting down or in a match: nothing is sent. */
+  socket.on('nudge', (d) => {
+    const room = getRoom(socket); if (!room || room.state !== 'lobby' || room.cdTimer) return;
+    const me = room.players.get(socket.id), to = d && typeof d.id === 'string' ? room.players.get(d.id) : null;
+    if (!me || !to || to.id === me.id || to.bot || to.ready || to.connected === false) return;
+    const t = now(); me.nudges = me.nudges || {};
+    if (t - (me.nudges[to.id] || 0) < 4000 || t - (me.nudgeAt || 0) < 900) return;
+    me.nudges[to.id] = t; me.nudgeAt = t;
+    io.to(room.code).emit('nudge', { from: me.id, name: me.name, color: me.color, to: to.id });
+  });
   /* ===== v12.0 - DRONES RETURN TO BOT MODES: A DOCUMENTED REVERSAL =====
      The v10 rule here refused human drone launches in Overrun/Strike Team,
      quoting "Drone should not be there in Bot fight", reasoning there was no

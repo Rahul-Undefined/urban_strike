@@ -47,15 +47,18 @@ const SR = Bots.structsFor(MAP), COLS = Bots.buildColliders(MAP), PARK = Bots.pa
   L.forEach(s => s.cols.concat(s.extra).forEach(i => { if (member.has(i)) dup++; member.set(i, s.id); }));
   ok(dup === 0 && L.every((s, i) => s.id === i), 'no collider belongs to two structures; structure i is entry i');
   ok(L.every(s => s.area >= 12 && s.top >= 2.6 && s.cols.length >= 1 && s.cols.every(i => COLS[i][4] >= 2.6)), 'every one is something that stands: 2.6 m tall or more, 12 m2 of footprint or more');
-  ok(L.every(s => s.need === (s.area < 60 ? 3 : s.area < 250 ? 4 : 5)) && [3, 4, 5].every(n => L.some(s => s.need === n)),
-    '"3-5 blast": 3 for a small one (under 60 m2), 4 for a middling one, 5 for a big one [' + [3, 4, 5].map(n => L.filter(s => s.need === n).length + ' take ' + n).join(', ') + ']');
+  /* v2.25: 3 / 4 / 5 became 7 / 10 / 12 — Rahul: "Building ka blast 6 se badha ke 12 kar de and similar ratio mei kar de":
+     the biggest takes twelve and the others keep the proportion they had (12 x 3/5 = 7.2, 12 x 4/5 = 9.6). */
+  const NEED = St.NEED;
+  ok(NEED.join() === '7,10,12' && Math.round(12 * 3 / 5) === NEED[0] && Math.round(12 * 4 / 5) === NEED[1] && L.every(s => s.need === (s.area < 60 ? NEED[0] : s.area < 250 ? NEED[1] : NEED[2])) && NEED.every(n => L.some(s => s.need === n)),
+    'how many blasts: ' + NEED[0] + ' for a small one (under 60 m2), ' + NEED[1] + ' for a middling one, ' + NEED[2] + ' for a big one [' + NEED.map(n => L.filter(s => s.need === n).length + ' take ' + n).join(', ') + ']');
   const big = COLS.map((c, i) => i).filter(i => Math.max(COLS[i][3] - COLS[i][0], COLS[i][5] - COLS[i][2]) > 150);
   ok(big.length >= 2 && big.every(i => !member.has(i)), 'the ground and the boundary wall are in no structure (' + big.length + ' colliders over 150 m long)');
   ok([...member.keys()].every(i => COLS[i][4] > 0.3), 'nor is anything at ground level: a structure owns what stands in it, never the ground it stands on');
   const vehCols = COLS.map((c, i) => i).filter(i => SR.veh[i]);
   ok(vehCols.length >= PARK.length && vehCols.every(i => !member.has(i)), 'nor is a parked vehicle (' + vehCols.length + ' hull colliders): those are the vehicle rule\'s');
   const apt = L.find(s => Math.abs(s.box[0] - 24) < 0.6 && Math.abs(s.box[3] - 40) < 0.6 && Math.abs(s.box[2] + 37) < 0.6);
-  ok(apt && apt.need === 4 && apt.top > 11 && apt.cols.length > 60 && apt.extra.length > 20, 'the apartment block on the core is ONE structure: its ' + (apt ? apt.cols.length : 0) + ' walls, floors and roof, the ' + (apt ? apt.extra.length : 0) + ' things inside it, 4 blasts');
+  ok(apt && apt.need === St.NEED[1] && apt.top > 11 && apt.cols.length > 60 && apt.extra.length > 20, 'the apartment block on the core is ONE structure: its ' + (apt ? apt.cols.length : 0) + ' walls, floors and roof, the ' + (apt ? apt.extra.length : 0) + ' things inside it, 4 blasts');
   /* the same sum twice is the same answer; and a client's build gives the same answer */
   const again = St.find(COLS, { bound: CFG.MAPS[MAP].bound, parked: PARK.map(p => p.box) });
   ok(again.list.length === L.length && again.list.every((s, i) => s.box.join() === L[i].box.join() && s.cols.join() === L[i].cols.join() && s.extra.join() === L[i].extra.join()), 'the arithmetic is deterministic: run again, the same structures in the same order');
@@ -131,8 +134,8 @@ console.log('--- B. Bot Ops, Urban Small: the blasts, and the fall ---');
   { const M = match('ffa', MAP), T = M.add('T', null, 0, 0), s = SR.list[0], c = mid(s.box);
     M.Veh.blastAt(M.room, T, [c[0], 1, c[2]], 'frag'); ok(M.snap === null && M.hv().length === 0, 'outside Bot Ops a blast in the middle of the biggest building on the map does nothing to it'); }
 
-  const pick = lonely(4, 80) || lonely(4);
-  ok(!!pick, 'there is a four-blast building standing clear of every vehicle to measure on');
+  const pick = lonely(St.NEED[1], 80) || lonely(St.NEED[1]);
+  ok(!!pick, 'there is a ' + St.NEED[1] + '-blast building standing clear of every vehicle to measure on');
   if (pick) {
     const M = match('box', MAP), H = M.room.havoc, s = pick.s, i = s.id, b = s.box, c = mid(b), at = pick.at;
     ok(M.snap.st.length === SR.list.length && M.snap.st.every(v => v === 0), 'matchStart carries every structure, whole (st: ' + M.snap.st.length + ' zeros)');
@@ -143,8 +146,8 @@ console.log('--- B. Bot Ops, Urban Small: the blasts, and the fall ---');
     ok(M.Havoc.blast(M.room, T, [at[0] + (at[0] > c[0] ? 4 : at[0] < c[0] ? -4 : 0), 1, at[2] + (at[2] > c[2] ? 4 : at[2] < c[2] ? -4 : 0)], 'frag') === 0 && H.st[i] === 0, 'a blast 6 m from its wall does not count');
     const seen = [];
     for (let k = 1; k < s.need; k++) { M.Veh.blastAt(M.room, T, at, 'frag'); seen.push(M.hv().slice(-1)[0]); }
-    ok(H.st[i] === s.need - 1 && seen.every((e, k) => e && e.t === 'hit' && e.k === 's' && e.id === i && e.n === k + 1 && e.of === s.need && e.p.length === 3) && M.fell.length === 0 && [T, In, Roof, Prot, Near, Out].every(p => p.alive && p.hp === 100),
-      'the first ' + (s.need - 1) + ' blasts by a ' + s.need + '-blast building each tell the room "hit n of ' + s.need + '" and where — it stands, and nobody is hurt');
+    ok(H.st[i] === s.need - 1 && seen.every((e, k) => e && e.t === 'hit' && e.k === 's' && e.id === i && e.n === undefined && e.of === undefined && e.p.length === 3) && M.fell.length === 0 && [T, In, Roof, Prot, Near, Out].every(p => p.alive && p.hp === 100),
+      'the first ' + (s.need - 1) + ' blasts by a ' + s.need + '-blast building each tell the room WHERE masonry came off and nothing else — how many it has taken, and how many it will take, stay on the server (v2.25) — it stands, and nobody is hurt');
     M.Veh.blastAt(M.room, T, at, 'frag');
     const e = M.hv().slice(-1)[0];
     ok(H.st[i] === s.need && e && e.t === 'fall' && e.k === 's' && e.id === i && e.b.length === 6 && Math.abs(e.b[0] - b[0]) < 0.01 && Array.isArray(e.pk) && M.fell.join() === String(i),
@@ -158,7 +161,8 @@ console.log('--- B. Bot Ops, Urban Small: the blasts, and the fall ---');
     ok(M.Havoc.buried(M.room, c[0], c[2]) && !M.Havoc.buried(M.room, T.pos[0], T.pos[2]) && !M.Havoc.buried(M.room, mid(SR.list[(i + 1) % SR.list.length].box)[0], mid(SR.list[(i + 1) % SR.list.length].box)[2]),
       'the ground under it is "buried" (no spawn is handed out there); under a building still standing, and in the open, it is not');
     const s2 = M.Havoc.snapshot(M.room);
-    ok(s2.st[i] === s.need && s2.st.filter(v => v > 0).length === 1, 'somebody who joins now is sent which one is down');
+    ok(s2.st[i] === 1 && s2.st.filter(v => v > 0).length === 1 && s2.st.every(v => v === 0 || v === 1), 'somebody who joins now is sent which one is down — down or not, 1 or 0: not the tally');
+    { const j = SR.list.findIndex((q, k) => k !== i && H.st[k] === 0); H.st[j] = SR.list[j].need - 1; const s3 = M.Havoc.snapshot(M.room); ok(s3.st[j] === 0, 'a building one blast from falling is sent as standing: nobody can read how close it is'); H.st[j] = 0; }
   }
   /* a vehicle parked in one, and a vehicle going up beside one */
   {
@@ -251,7 +255,7 @@ console.log('--- C. the operators ---');
   } catch (e) { threw = e.stack || e.message; }
   Math.random = rnd0;
   ok(!threw, 'seventy seconds of the real bot AI on Urban Small, the apartment block brought down at the fifteenth, without an error' + (threw ? ' [' + String(threw).slice(0, 300) + ']' : ''));
-  ok(res.shared && res.forked && res.blocked > 500 && res.st === apt.need, 'until it falls the room reads the map\'s own graph; from that moment its own fork, with the block\'s ' + res.blocked + ' places closed');
+  ok(res.shared && res.forked && res.blocked > 500 && res.st === 1, 'until it falls the room reads the map\'s own graph; from that moment its own fork, with the block\'s ' + res.blocked + ' places closed');
   ok(res.killed >= 3 && res.kills >= 3, 'the three operators who were in it died in it, and are the player\'s kills [' + res.killed + ' dead, ' + res.kills + ' kills]');
   ok(res.samples > 2000 && res.onIt === 0, 'in the fifty seconds after, no operator is ever on its footprint: none walks onto the heap, none is spawned under it [' + res.samples + ' positions looked at]');
   ok(res.moved > 200 && res.alive >= res.n - 4, 'and they go on fighting: still moving (' + Math.round(res.moved) + ' m between them), ' + res.alive + ' of ' + res.n + ' alive at the end');
@@ -358,18 +362,18 @@ console.log('--- E. the wiring ---');
   ok(/structsFor: \(mapId\) => Bots\.structsFor\(mapId\)/.test(srv) && /BotAI\.onCollapse\(room, id, SR\)/.test(srv) && /room\.mines\.splice\(i, 1\); io\.to\(room\.code\)\.emit\('mineBoom', \{ id: m\.id, x: m\.x, y: m\.y, z: m\.z \}\)/.test(srv) && /emit\('pickup', \{ id: pk\.id, by: null, expired: true, gone: true \}\)/.test(srv),
     'server: havoc is given the map\'s structures; when one falls the operators are told, and the mines and loot that lay in it are gone');
   ok(/if \(room\.havoc\) \{ const clear = candidates\.filter\(c => !Havoc\.buried\(room, c\.s\[0\], c\.s\[1\]\)\); if \(clear\.length\) candidates = clear; \}/.test(srv), 'server: pickSpawn never puts anybody down under a fallen building');
-  ok(/n \+= blastStructures\(room, by, pos\);/.test(hv) && /st: H\.st \? H\.st\.slice\(\) : null/.test(hv) && /q\.hvKind = 'fall'/.test(hv) && /hk: victim\.hvKind \|\| null/.test(cmb), 'server: every Bot Ops blast is also tried against the structures; their state rides the snapshot; a death under one says so');
+  ok(/n \+= blastStructures\(room, by, pos\);/.test(hv) && /st: H\.st \? H\.st\.map\(\(v, i\) => \(v >= H\.SR\.list\[i\]\.need \? 1 : 0\)\) : null/.test(hv) && /q\.hvKind = 'fall'/.test(hv) && /hk: victim\.hvKind \|\| null/.test(cmb), 'server: every Bot Ops blast is also tried against the structures; which of them are down rides the snapshot (not the tally); a death under one says so');
   ok(/if \(!S\.nav\.shared\) S\.nav = Nav\.fork\(S\.nav\);/.test(ai) && /A\.path = null; A\.pi = 0;/.test(ai) && /if \(nav\.dead && nav\.dead\[ci\]\) continue;/.test(nv) && /if \(nb && nb\[n\]\) continue;/.test(nv), 'server: the operators\' graph is forked for that room, their routes dropped, and sight and footing honour what fell');
   const iM = html.indexOf('src/environment/merge.js'), iS = html.indexOf('src/environment/structures.js'), iW = html.indexOf('src/environment/world.js');
   ok(iM > 0 && iS > iM && iW > iS, 'client: structures.js is loaded, after the merge and before the world that uses it');
   ok(/var SRb = World\._structsInit \? World\._structsInit\(World\._buildingMap\) : null;/.test(wl) && /StaticMerge\.merge\(THREE, H\.sceneRef\(\), SRb \? World\._structTag : undefined\)/.test(wl) && /if \(World\.builtMap === map && !World\._altered\) return;/.test(wl),
     'client: the build works the structures out before the merge and tells the merge; a map with a building down is rebuilt for the next match');
-  ok(/if \(msg\.k === 's'\) \{ if \(msg\.t === 'hit'\) structHit\(msg\); else if \(msg\.t === 'fall'\) structFall\(msg\.id, msg\.b, msg\.pk \|\| \[\], false\); \}/.test(vc) && /if \(snap\.st\[i\] >= SL\[i\]\.need\) structFall\(i, null, null, true\);/.test(vc),
+  ok(/if \(msg\.k === 's'\) \{ if \(msg\.t === 'hit'\) structHit\(msg\); else if \(msg\.t === 'fall'\) structFall\(msg\.id, msg\.b, msg\.pk \|\| \[\], false\); \}/.test(vc) && /if \(snap\.st\[i\]\) structFall\(i, null, null, true\);/.test(vc),
     'client: "hit" and "fall" are heard, and somebody joining late gets the fallen ones at once, quietly');
   ok(/function collapse\(info\)/.test(fx) && /function structHit\(pos, n, of\)/.test(fx) && /collapse: collapse, structHit: structHit/.test(fx) && /World\.debrisFor\(info\.id, nD\)/.test(fx) && /World\.addDeco\(deb\)/.test(fx),
     'client: the fall is drawn — charges, the building\'s own pieces dropping, dust, the pieces thrown clear (kept: they belong to the world), the mound rising');
-  ok(/'BUILDING HIT \\u00b7 ' \+ msg\.n \+ ' \/ ' \+ msg\.of/.test(vc) && /UI\.toast\('BUILDING DOWN', true\)/.test(vc) && /\[COLLAPSE\]/.test(ui) && /'A building came down ' \+ d\.hv \+ ' m from you'/.test(ui) && /'The building came down on you'/.test(ui),
-    'client: you are told — "BUILDING HIT 2 / 4", "BUILDING DOWN", [COLLAPSE] in the feed, and what killed you on the death screen');
+  ok(!/BUILDING HIT/.test(vc) && /if \(typeof FX !== 'undefined' && FX\.structHit\) FX\.structHit\(msg\.p\);/.test(vc) && /UI\.toast\('BUILDING DOWN', true\)/.test(vc) && /\[COLLAPSE\]/.test(ui) && /'A building came down ' \+ d\.hv \+ ' m from you'/.test(ui) && /'The building came down on you'/.test(ui),
+    'client: a hit is dust and no words (v2.25: "uska notification on screen nahi chahiye") — you are told when one comes DOWN, [COLLAPSE] in the feed, and what killed you on the death screen');
   ok(/var st = null, SR = typeof World !== 'undefined' && World\.structs \? World\.structs\(\) : null;/.test(vc) && /if \(SR\) st = SR\.list\.map\(function \(q\) \{ return q\.down \? q\.need : 0; \}\);/.test(vc), 'client: the display rescue keeps which buildings are down as well');
 }
 
@@ -398,25 +402,25 @@ console.log('--- E. the wiring ---');
     const me = (st.spawn.pos || st.spawn.p).slice();
     /* a small building clear of vehicles and of other structures, more than 14 m from me (I live) and within a blast report's reach */
     let T = null, at = null, bd = 1e9;
-    SR.list.forEach(s => { if (s.need !== 3) return; const b = s.box, d = boxGap(b, me); if (d < 14 || d > 140 || d >= bd) return;
+    SR.list.forEach(s => { if (s.need !== St.NEED[0]) return; const b = s.box, d = boxGap(b, me); if (d < 14 || d > 140 || d >= bd) return;
       const spot = [[b[3] + 1.5, 1.2, (b[2] + b[5]) / 2], [b[0] - 1.5, 1.2, (b[2] + b[5]) / 2], [(b[0] + b[3]) / 2, 1.2, b[5] + 1.5], [(b[0] + b[3]) / 2, 1.2, b[2] - 1.5]].find(p => PARK.every(v => boxGap(v.box, p) > 9) && SR.list.every(o => o === s || St.dist(o, p[0], p[1], p[2]) > 4.5));
       if (spot) { T = s; at = spot; bd = d; } });
-    if (!T) { ok(true, '(no clear three-blast building between 14 and 140 m of this spawn: the rule itself is section B)'); A.disconnect(); return done(); }
+    if (!T) { ok(true, '(no clear small building between 14 and 140 m of this spawn: the rule itself is section B)'); A.disconnect(); return done(); }
     const hb = setInterval(() => A.emit('st', { p: me, ry: 0, rx: 0, cr: 0, mv: 0, ln: 0, wp: 0, ping: 20 }), 100);
     await wait(prot(MAP));
     A.emit('blast', { p: at, w: 'frag' }); await wait(450);
     ok(st.hv.filter(e => e.k === 's').length === 0, 'an explosion nobody threw does nothing to it');
     const one = async () => { const n0 = st.hv.filter(e => e.k === 's').length; A.emit('throw', { type: 'frag', o: me, v: [0, 5, 0], f: 1.5 }); await wait(120); A.emit('blast', { p: at, w: 'frag' }); await until(() => st.hv.filter(e => e.k === 's').length > n0, 3000); await wait(120); };
-    await one(); await one();
+    for (let k = 1; k < T.need; k++) await one();
     const hits = st.hv.filter(e => e.k === 's');
-    ok(hits.length === 2 && hits.every((e, k) => e.t === 'hit' && e.id === T.id && e.n === k + 1 && e.of === 3), 'two frags thrown, two blasts by a small building ' + Math.round(bd) + ' m away: "hit 1 of 3", "hit 2 of 3"' + (hits.length === 2 ? '' : ' [' + JSON.stringify(hits).slice(0, 200) + ']'));
+    ok(hits.length === T.need - 1 && hits.every(e => e.t === 'hit' && e.id === T.id && e.n === undefined && e.of === undefined && Array.isArray(e.p)), (T.need - 1) + ' frags thrown, ' + (T.need - 1) + ' blasts by a small building ' + Math.round(bd) + ' m away: ' + hits.length + ' "hit" messages that say where and not how many' + (hits.length === T.need - 1 ? '' : ' [' + JSON.stringify(hits).slice(0, 200) + ']'));
     await one();
     const fall = st.hv.find(e => e.t === 'fall');
-    ok(fall && fall.id === T.id && fall.b.length === 6 && Math.abs(fall.b[0] - T.box[0]) < 0.02 && !st.deaths.some(d => d.victimId === A.id && d.hk === 'fall'), 'the third: it FALLS — the room is told which, with its outline — and I, ' + Math.round(bd) + ' m off, am not under it');
+    ok(fall && fall.id === T.id && fall.b.length === 6 && Math.abs(fall.b[0] - T.box[0]) < 0.02 && !st.deaths.some(d => d.victimId === A.id && d.hk === 'fall'), 'blast ' + T.need + ': it FALLS — the room is told which, with its outline — and I, ' + Math.round(bd) + ' m off, am not under it');
     const J = await mk(); let late = null; J.on('matchStart', d2 => { late = d2; });
     await ack(J, 'joinRoom', { name: 'Late', code: res.code });
     await until(() => late, 4000);
-    ok(late && late.havoc && late.havoc.st[T.id] === 3 && late.havoc.st.filter(v => v >= 3).length === 1, 'somebody who joins after it is sent the building as down');
+    ok(late && late.havoc && late.havoc.st[T.id] === 1 && late.havoc.st.filter(v => v > 0).length === 1, 'somebody who joins after it is sent the building as down');
     clearInterval(hb); A.disconnect(); J.disconnect();
   }
   console.log('--- L2. live: Bot Ops on Urban — vehicles, yes; buildings, no ---');

@@ -180,6 +180,63 @@ var UI = (function () {
 
   // ---------- lobby ----------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+
+  /* ===== v2.25 - NUDGE =====
+     Rahul: "uska avatar pe double click karne se uske screen pe mere taraf se notification bubble dikhe ki to press
+     ready ... windows notification nahi chahiye, game mei hi msg cloud jaisa bubble bana ke usmei text likh."
+     tryNudge: I double-clicked somebody (their avatar or their row). nudge: the server says somebody nudged somebody —
+     everybody in the room draws the cloud over the one who was nudged; the one who was nudged also gets it by the
+     READY button, with the button beating, and hears two notes. Nothing here touches the system's notifications. */
+  var nudgeSent = {}, nudgeCall = null, nudgeTimer = 0;
+  function lobbyPlayer(id) { var r = null; if (lastLobby && lastLobby.players) lastLobby.players.forEach(function (q) { if (q.id === id) r = q; }); return r; }
+  function tryNudge(pid) {
+    var p = lobbyPlayer(pid);
+    if (!p || pid === lastLobbyMe || p.bot || p.ready || lastLobby.state !== 'lobby' || lastLobby.counting) return false;
+    var t = Date.now();
+    if (t - (nudgeSent[pid] || 0) < 4000) return false;       // the server holds the same brake; this only saves the round trip
+    nudgeSent[pid] = t;
+    if (typeof Net !== 'undefined' && Net.nudge) Net.nudge(pid);
+    return true;
+  }
+  function nudgeClear() {
+    if (nudgeTimer) { clearTimeout(nudgeTimer); nudgeTimer = 0; }
+    if (nudgeCall && nudgeCall.parentNode) nudgeCall.parentNode.removeChild(nudgeCall);
+    nudgeCall = null;
+    var b = document.getElementById('btn-ready'); if (b) b.classList.remove('nudged');
+  }
+  function nudgeCloud(d, big, toName) {
+    /* built from text nodes: a callsign is somebody else's typing */
+    var el = document.createElement('div'); el.className = 'nudge-cloud' + (big ? ' me' : '');
+    var who = document.createElement('i'); who.textContent = d.name || 'Somebody'; if (d.color) who.style.color = d.color;
+    var say = document.createElement('b'); say.textContent = toName ? toName + ' \u2014 press READY!' : 'Press READY!';
+    el.appendChild(who); el.appendChild(say);
+    return el;
+  }
+  function nudge(d, myId) {
+    if (!d || !d.to || !d.from) return;
+    var scr = document.getElementById('screen-lobby'), stage = document.getElementById('lineup-stage');
+    if (!scr || !scr.classList.contains('active') || !stage) return;
+    var mine = d.to === myId, to = lobbyPlayer(d.to);
+    /* over their avatar, if the stage is up; otherwise a cloud at the head of the roster that says who it is for */
+    var el = nudgeCloud(d, mine, null);
+    if (!(window.Lineup && window.Lineup.isLive && window.Lineup.isLive() && window.Lineup.bubble && window.Lineup.bubble(d.to, el))) {
+      el = nudgeCloud(d, mine, mine ? null : (to ? to.name : null)); el.classList.add('loose');
+      stage.appendChild(el);
+      setTimeout(function () { el.classList.add('out'); }, 3300);
+      setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, 3800);
+    }
+    if (!mine) return;
+    /* it is ME they are waiting for: say so where the answer is */
+    nudgeClear();
+    var btn = document.getElementById('btn-ready');
+    if (btn && btn.parentNode) {
+      btn.classList.add('nudged');
+      nudgeCall = nudgeCloud(d, true, null); nudgeCall.classList.add('at-ready');
+      btn.parentNode.appendChild(nudgeCall);
+      nudgeTimer = setTimeout(nudgeClear, 6000);
+    }
+    try { if (typeof AudioSys !== 'undefined' && AudioSys.nudge) AudioSys.nudge(); } catch (eA) { }
+  }
   function renderBoard(d) {
     var el = els['live-board'];
     if (!el || !d || !d.players) return;
@@ -242,6 +299,7 @@ var UI = (function () {
     function row(p) {
       var li = document.createElement('li');
       li.setAttribute('data-pid', p.id);   /* v2.23: the line-up finds each operator's row by this */
+      if (!p.ready && !p.bot && p.id !== myId && d.state === 'lobby') { li.title = 'Double-click to nudge: \u201cpress READY\u201d'; li.setAttribute('data-nudge', '1'); }   /* v2.25 */
       var host = p.id === d.hostId ? ' <em class="host-tag">HOST</em>' : '';
       var you = p.id === myId ? ' <em class="you-tag">YOU</em>' : '';
       var rdy = p.ready ? ' <em class="rdy-tag">READY</em>' : '';
@@ -282,6 +340,12 @@ var UI = (function () {
       els['lobby-players'].appendChild(li);
     }
     if (!els['lobby-players'].__teamSwapBound) {
+      /* v2.25 NUDGE: a double-click on somebody's row (their plate, on the stage) who has not readied */
+      els['lobby-players'].addEventListener('dblclick', function (e) {
+        if (e.target.closest && e.target.closest('button, input, select, a')) return;
+        var liN = e.target.closest && e.target.closest('li[data-pid]');
+        if (liN) tryNudge(liN.getAttribute('data-pid'));
+      });
       els['lobby-players'].__teamSwapBound = true;
       els['lobby-players'].addEventListener('click', function (e) {
         var kb = e.target.closest && e.target.closest('.kick-btn');   /* v2.9 */
@@ -371,6 +435,7 @@ var UI = (function () {
       els['btn-ready'].dataset.r = r ? '1' : '0';
       els['btn-ready'].textContent = r ? 'UNREADY' : 'READY UP';
       els['btn-ready'].classList.toggle('is-ready', r);
+      if (r) nudgeClear();   /* v2.25: readied — whoever was waiting has their answer */
     }
     /* ---- START gate (v7.4) ----
        Every fact below comes from the server payload, never recomputed here, so
@@ -693,7 +758,7 @@ var UI = (function () {
       row.innerHTML = d.self ? '<b>' + d.victimName + '</b> <span class="fw">was killed by a falling building</span>'
         : '<b>' + d.killerName + '</b> <span class="fw">[COLLAPSE]</span> <b>' + d.victimName + '</b>';
     } else if (d.weapon === 'vehicle' && d.hv != null) {
-      /* v2.20 (Bot Ops): on foot, inside the fifty metres of a vehicle that went up */
+      /* v2.20 (Bot Ops): on foot, inside the kill radius of a vehicle that went up (ten metres since v2.25) */
       row.innerHTML = d.self ? '<b>' + d.victimName + '</b> <span class="fw">was caught in a vehicle blast</span>'
         : '<b>' + d.killerName + '</b> <span class="fw">[VEHICLE BLAST]</span> <b>' + d.victimName + '</b>';
     } else if (d.weapon === 'vehicle') {
@@ -809,7 +874,7 @@ var UI = (function () {
        different lessons, and until now the screen taught neither. */
     /* v1.0o: the world's own causes say what happened; "explosives" is only
        for a grenade that came back. */
-    var hvR = (CFG.BOTOPS && CFG.BOTOPS.havoc && CFG.BOTOPS.havoc.killRadius) || 50;
+    var hvR = (CFG.BOTOPS && CFG.BOTOPS.havoc && CFG.BOTOPS.havoc.killRadius) || 10;
     var hvF = (CFG.BOTOPS && CFG.BOTOPS.havoc && CFG.BOTOPS.havoc.structKill) || 10;
     var cause = d.weapon === 'vehicle' && d.hk === 'fall' ? ((d.hv > 0 ? 'A building came down ' + d.hv + ' m from you' : 'The building came down on you') + (d.self ? '' : ' — ' + d.killerName) + '. It kills everyone inside it or within ' + hvF + ' m.')   /* v2.21 */
       : d.weapon === 'vehicle' && d.hv != null ? ('A vehicle blew up ' + d.hv + ' m from you' + (d.self ? '' : ' — ' + d.killerName) + '. It kills everyone within ' + hvR + ' m.')   /* v2.20 */
@@ -1141,8 +1206,8 @@ var UI = (function () {
                carry: 'Any weapon · L2 vests and helmets',
                act: 'Quick to react · remember you for 20 s · the whole side knows where you are inside a second · hold cover and flank' },
     extreme: { n: 3, label: 'EXTREME', col: '#ff3b30', glow: '255,59,48',
-               carry: 'Any weapon · heavy vests, L2 helmets · 2 frags and 2 mines each, every life',
-               act: 'Fastest to react · frags thrown BEHIND your cover · mines laid on the ground they hold · four can fire on one of you' }
+               carry: 'Any weapon · heavy vests, L2 helmets · 3 frags and 2 mines each, every life',
+               act: 'They fire a tenth of a second after they see you · frags thrown BEHIND your cover, often · mines laid on the ground they hold · five can fire on one of you' }   /* v2.25 */
   };
   var _opsKey = '';
   function opsStage(d, mode, humans) {
@@ -1593,7 +1658,7 @@ var UI = (function () {
   return {
     init: init,
     showScreen: showScreen, showMenu: showMenu, showHUD: showHUD, setLoading: setLoading,
-    updateLobby: updateLobby,
+    updateLobby: updateLobby, nudge: nudge, tryNudge: tryNudge,   /* v2.25 */
     setVitals: setVitals, setTeamScore: setTeamScore, setWeapon: setWeapon, setReloading: setReloading,
     setScope: setScope, setCrosshair: setCrosshair,
     setAttachments: setAttachments, setCooking: setCooking, announce: announce, setCrosshairGap: setCrosshairGap,

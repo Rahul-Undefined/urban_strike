@@ -1588,8 +1588,10 @@ select.team-pick { font: 600 10px "Rajdhani", sans-serif; letter-spacing: 1px; p
 
 /* the host's buttons are on the plates, out of sight until pointed at: say so, to the host only */
 .lineup-hint { display: none; }
-#screen-lobby.lineup-on .lineup-stage:has(.kick-btn, .team-swap, .team-pick) + .lineup-hint { display: block; margin: 7px 2px -4px; text-align: right;
+#screen-lobby.lineup-on .lineup-hint { display: block; margin: 7px 2px -4px; text-align: right;
   font: 600 9px var(--mono); letter-spacing: 0.16em; color: rgba(190,205,225,0.55); text-transform: uppercase; }
+.lineup-hint .hn-host { display: none; }
+#screen-lobby.lineup-on .lineup-stage:has(.kick-btn, .team-swap, .team-pick) + .lineup-hint .hn-host { display: inline; }
 /* v2.24 — Bot Ops: the hostiles behind the squad are counted in the corner, in the threat's colour */
 .lineup-foe { display: none; }
 #screen-lobby.ops.lineup-on.lineup-foes .lineup-foe { display: block; position: absolute; left: 12px; top: 9px; z-index: 3; pointer-events: none;
@@ -1613,3 +1615,84 @@ select.team-pick { font: 600 10px "Rajdhani", sans-serif; letter-spacing: 1px; p
   .lineup-vs b, .lineup-foe, #screen-lobby.lineup-on .lineup-stage::before, #screen-lobby.lineup-on .lineup-stage::after { animation: none !important; }
 }
 @media (max-width: 1100px) { #screen-lobby.lineup-on .lobby-main { grid-template-columns: 250px minmax(0, 1fr); } #screen-lobby.lineup-on .lobby-col.intel { flex-direction: column; } }
+
+/* ==========================================================================
+   v2.25 — THE STAGING AREA FITS THE WINDOW  (#menu-layer.lineup-fit)
+   Rahul: "content pura dekhne ke zoom out karna par raha h MS edge pe, usko
+   aise format mei bana ki 90% zoom pe pura content dikhega zoom out na karna
+   pare." It was a page: a 540 px stage, the intel panels under it, the
+   settings down the left, and whatever did not fit was below the fold.
+   It is a frame now, exactly as tall as the window: the top bar and the
+   READY / START bar keep their height, the stage takes what is left, and the
+   three things that are reference rather than action — the settings, the
+   intel, the briefing — scroll inside their own panels if they must.
+   Measured in Edge's terms: at 1920 x 1080 maximised the window is about
+   962 px tall at 100 % zoom and 1069 at 90 %; this lays out without a page
+   scrollbar from 700 px up. Below that (and with no stage) it is the page
+   it was.
+   ========================================================================== */
+@media (min-height: 700px) {
+  #menu-layer.lineup-fit { padding-top: 12px; padding-bottom: 12px; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on { width: min(1640px, 97vw); height: calc(100vh - 24px); gap: 0; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-shell { height: 100%; min-height: 0; gap: 10px; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-main { flex: 1 1 0; min-height: 0; align-items: stretch; gap: 10px;
+    grid-template-columns: 288px minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "cfg stage stage" "cfg ia ib"; }
+  #menu-layer.lineup-fit #screen-lobby.ops.lineup-on .lobby-main { grid-template-columns: 288px minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 1fr); grid-template-areas: "cfg stage stage stage" "cfg brief ia ib"; }
+  /* the two right-hand columns stop being boxes: their panels are placed on the frame themselves */
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.roster, #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.intel { display: contents; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.cfg { grid-area: cfg; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 2px; scrollbar-width: thin; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.roster > .panel.grow { grid-area: stage; min-height: 0; display: flex; flex-direction: column; padding: 12px 14px 10px; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.roster > .panel.grow > .panel-head { padding-bottom: 7px; margin-bottom: 8px; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lineup-stage { flex: 1 1 0; height: auto; min-height: 200px; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .ready-meter { margin-top: 8px; padding-top: 7px; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on #ops-brief { grid-area: brief; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.intel > .panel:nth-child(1) { grid-area: ia; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.intel > .panel:nth-child(2) { grid-area: ib; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on #ops-brief, #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.intel > .panel {
+    width: auto; min-width: 0; max-height: clamp(128px, 19vh, 196px); overflow-y: auto; padding: 12px 14px; scrollbar-width: thin; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on #ops-brief .panel-head, #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-col.intel .panel-head { font-size: 15px; padding-bottom: 6px; margin-bottom: 8px; }
+  #menu-layer.lineup-fit #screen-lobby.lineup-on .lobby-actions { position: relative; bottom: auto; margin: 0; padding: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  /* the briefing stands level with the intel beside it; the music switch drops under the READY button instead of across its corner */
+  #menu-layer.lineup-fit #screen-lobby.lineup-on #ops-brief { margin-top: 0; }
+  body.lineup-fit .song-btn { left: 10px; bottom: 5px; padding: 2px 8px; font-size: 9px; letter-spacing: 0.14em; opacity: 0.75; }
+}
+
+/* ==========================================================================
+   v2.25 — NUDGE: "press READY", in a cloud
+   Rahul: "game mei hi msg cloud jaisa bubble bana ke usmei text likh ki press
+   ready." A speech cloud: white, soft-edged, with the two little puffs a
+   cartoon cloud trails towards whoever it belongs to. Over the nudged
+   player's avatar on every screen (ui/lineup.js carries it); on THEIR screen
+   bigger, and again beside the READY button, which beats until they press it.
+   ========================================================================== */
+.nudge-cloud { position: absolute; left: 0; top: 0; z-index: 8; pointer-events: none; white-space: nowrap; text-align: center;
+  padding: 7px 15px 8px; border-radius: 22px 24px 22px 26px / 20px 22px 24px 20px; background: #fdfdfb; color: #14181f;
+  box-shadow: 0 0 0 2px #14181f, 9px -7px 0 -3px #fdfdfb, 9px -7px 0 -1px #14181f, -10px -5px 0 -4px #fdfdfb, -10px -5px 0 -2px #14181f, 0 6px 14px rgba(0,0,0,0.45);
+  transform-origin: 50% 100%; animation: ndIn 0.42s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.nudge-cloud i { display: block; font: 700 10px/1.1 var(--mono); letter-spacing: 0.14em; font-style: normal; text-transform: uppercase; filter: brightness(0.62) saturate(1.4); }
+.nudge-cloud b { display: block; font: 800 17px/1.15 'Rajdhani', sans-serif; letter-spacing: 0.03em; }
+/* the two puffs, trailing down to the head */
+.nudge-cloud::before, .nudge-cloud::after { content: ""; position: absolute; left: 50%; background: #fdfdfb; border-radius: 50%; box-shadow: 0 0 0 2px #14181f; }
+.nudge-cloud::before { width: 11px; height: 11px; bottom: -13px; margin-left: -9px; }
+.nudge-cloud::after { width: 6px; height: 6px; bottom: -22px; margin-left: -2px; }
+.nudge-cloud.me { padding: 10px 20px 11px; background: #fff7d6; box-shadow: 0 0 0 2px #14181f, 10px -8px 0 -3px #fff7d6, 10px -8px 0 -1px #14181f, -11px -6px 0 -4px #fff7d6, -11px -6px 0 -2px #14181f, 0 0 26px rgba(255,193,90,0.65), 0 6px 14px rgba(0,0,0,0.45); }
+.nudge-cloud.me::before, .nudge-cloud.me::after { background: #fff7d6; }
+.nudge-cloud.me b { font-size: 22px; }
+.nudge-cloud.out { animation: ndOut 0.4s ease-in both; }
+/* no stage (a narrow window, no WebGL): it floats at the head of the roster and says who it is for */
+.nudge-cloud.loose { left: 50%; top: 14px; transform: translate(-50%, 0); animation-name: ndInLoose; }
+.nudge-cloud.loose::before, .nudge-cloud.loose::after { display: none; }
+.nudge-cloud.loose.out { animation-name: ndOutLoose; }
+/* by the READY button, on the screen of whoever was nudged */
+.lobby-actions { position: relative; }
+.nudge-cloud.at-ready { left: 0; top: auto; bottom: calc(100% + 20px); margin-left: 34px; transform-origin: 20% 100%; animation: ndIn 0.42s cubic-bezier(0.2, 1.5, 0.4, 1) both, ndBob 1.6s ease-in-out 0.5s infinite; }
+.nudge-cloud.at-ready::before { left: 34px; } .nudge-cloud.at-ready::after { left: 30px; }
+#btn-ready.nudged { animation: ndBeat 0.8s ease-in-out infinite; border-color: #ffc15a; color: #fff; }
+@keyframes ndIn { from { opacity: 0; scale: 0.3; } to { opacity: 1; scale: 1; } }
+@keyframes ndOut { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 0.6; } }
+@keyframes ndInLoose { from { opacity: 0; margin-top: 14px; } to { opacity: 1; margin-top: 0; } }
+@keyframes ndOutLoose { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ndBob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+@keyframes ndBeat { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,193,90,0.0); background-color: rgba(255,193,90,0.10); } 50% { box-shadow: 0 0 0 7px rgba(255,193,90,0.28); background-color: rgba(255,193,90,0.30); } }
+#screen-lobby .player-list li[data-nudge] { cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .nudge-cloud, .nudge-cloud.at-ready, #btn-ready.nudged { animation: none !important; } }

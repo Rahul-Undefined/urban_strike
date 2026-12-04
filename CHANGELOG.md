@@ -1,3 +1,153 @@
+# v2.25.0 (build 60) — SIX THINGS AFTER PLAYING v2.24 (2026-12-04)
+
+Rahul, 4 December, with a screenshot of a flattened Urban Small:
+"bhai jab building fall ho raha h toh kuch kuch debre hawa mei rehh raha h
+ss dekh isko thora fix karna hoga. Car blast mei kill ka radius 10m kar de
+same as building. Building ka blast 6 se badha ke 12 kar de and similar
+ratio mei kar de, aur uska notification on screen nahi chahiye woh backend
+pe hna chhaiye. Extreme mode pe bot kill fatafat aur fight tagda hona
+chahiye. baki sab sahi h, next jo staging area hai woh mast h lekin content
+pura dekhne ke zoom out karna par raha h MS edge pe, usko aise format mei
+bana ki 90% zoom pe pura content dikhega zoom out na karna pare. Ek nudge
+ka feature bhi laga jaise koi player ready nahi kiya h toh uska avatar pe
+double click karne se uske screen pe mere taraf se notification bubble
+dikhe ki to press ready mai nudge karu toh mere taraf se msg jaye koi aur
+kare toh uske taraf se jaye, windows notification nahi chahiye, game mei hi
+msg cloud jaisa bubble bana ke usmei text likh ki press ready aisa kuch
+ache se implement karke bana de."
+
+## 1. Debris left hanging in the air
+- WHY IT HAPPENED. A falling building throws pieces up to 55 m. Each was
+  put down on whatever a ray from above found there — very often the roof
+  of the building next door. When that building fell in its turn, the
+  pieces it had been carrying stayed where its roof had been. One building
+  down: nothing wrong. A district down: a sky full of masonry.
+- MEASURED, in a real browser, bringing all 83 of Urban Small's buildings
+  down one after another and then asking every piece what is under it:
+      v2.24.0   334 of 3,650 pieces with nothing under them, the worst
+                15.3 m up
+      v2.25.0   0 of 3,622
+- TWO CHANGES, either of which would have fixed the screenshot:
+  * where a piece may land: on the ground (anything up to 0.9 m) or on the
+    rubble of a building already down. Never on a building still standing,
+    a vehicle, a container or a canopy. A refused landing is pulled in
+    along its own line of flight, towards the building it came from.
+  * when a building comes down, every piece already lying over its
+    footprint is asked what is under it now and let down onto that —
+    whatever it had been lying on.
+- Found on the way: Urban Small has one structure with nothing on the
+  ground (a canopy, 5 m up). When it fell it was given a rubble mesh made
+  of NaNs — drawn nowhere, with an error from three.js in the console the
+  first time the camera looked that way. It gets no mesh now.
+
+## 2. Vehicle blast: 50 m -> 10 m
+- "Car blast mei kill ka radius 10m kar de same as building." A vehicle
+  going up (Bot Ops, Urban and Urban Small) kills everybody within 10 m. It
+  was 50. The ring the blast draws is 10 m wide to match.
+- Everything else about it is as it was: two blasts, fire then explosion,
+  it kills whoever is there (you, your squad, the operators), the chain to
+  the vehicles beside it, the wreck that smokes.
+
+## 3. Buildings: 7 / 10 / 12, and the count is the server's
+- "Building ka blast 6 se badha ke 12 kar de and similar ratio mei kar
+  de." It was never 6: it was 3 for a small one, 4 for a middling one, 5
+  for a big one. The biggest now takes 12 and the others keep the
+  proportion they had (12 x 3/5, 12 x 4/5): 7 / 10 / 12. On Urban Small
+  that is 47 structures at 7, 21 at 10 and 15 at 12.
+- "uska notification on screen nahi chahiye woh backend pe hona chahiye."
+  "BUILDING HIT 2 / 4" is gone. A hit shows dust where the masonry came
+  off and nothing else. How many a building has taken, and how many it
+  will take, no longer leave the server at all: the hit message carries
+  only where, and somebody joining late is sent which buildings are down,
+  1 or 0 — not the tally.
+- "BUILDING DOWN" when one actually falls is kept (and the kill feed, and
+  the death screen).
+
+## 4. Extreme
+- "Extreme mode pe bot kill fatafat aur fight tagda hona chahiye." Read
+  as: they kill YOU sooner, and the fight is harder. Their armour is what
+  it was.
+- They fire 110-210 ms after they see you (was 170-300), settle on you
+  faster, scatter a fifth less, fire longer bursts with shorter gaps, five
+  may fire on one player (was four), a squad shares a sighting in a
+  quarter of a second, they have a rough fix on you 6 s after losing you
+  (was 10), they pull back later, and they carry three frags, thrown every
+  6-11 s (was two, every 9-16 s).
+- MEASURED with the scripted player tools/verify-bots.js uses (walks,
+  sees, shoots back), 24 simulated minutes on Urban Small:
+      v2.24  K/D 0.16, a death every 15 s
+      v2.25  K/D 0.09, a death every 13 s   (Hard: 0.29, every 17 s)
+  5 s of each of those is the respawn and 2.5 s the protection: alive and
+  unprotected, he lasts about 5.5 s now, 7.5 s before.
+- A sharper setting was tried (90-180 ms, six on one player): 4 kills to
+  78 deaths. That is not a fight. It was not kept.
+- If the line meant the opposite — that the BOTS should die faster — it is
+  one line (their vest level) and none of this needs undoing.
+
+## 5. The staging area fits the window
+- It was a page: a fixed 540 px stage, the intel panels under it, the
+  settings down the left, and whatever did not fit was below the fold.
+- It is a frame now, exactly as tall as the window. The top bar and
+  READY / START keep their height; the stage takes what is left; the
+  settings, the intel and the threat briefing — reference, not action —
+  scroll inside their own panels if they must. In Bot Ops the briefing
+  sits in the row under the stage beside the intel.
+- MEASURED in a real browser, no page scrollbar and READY / START on
+  screen at every one of these:
+      2130 x 1069  (Edge at 90 % on a 1080p screen)   stage 555 px tall
+      1916 x 962   (Edge at 100 %)                    stage 461 px
+      1366 x 768   (a small laptop)                   stage 304 px
+  Bot Ops, with its briefing: 541 / 447 / 290.
+- Under 700 px of height, or with no stage (no WebGL, a window under
+  900 px wide), it is the scrolling page it was, with READY / START pinned.
+- The music switch moves out of the READY button's corner.
+
+## 6. Nudge
+- Double-click anybody in the staging area who has not readied — their
+  avatar, their name plate, or their row where there is no stage. The
+  pointer turns to a hand over anybody who can be nudged.
+- Everybody in the room sees a cloud over that player's avatar: who it is
+  from, and "Press READY!". The avatar starts and looks about; the ring at
+  their feet beats.
+- On THEIR screen the cloud is bigger, a second one sits beside the READY
+  button, the button beats, and two soft notes play. Pressing READY clears
+  it (or six seconds).
+- "mai nudge karu toh mere taraf se msg jaye": who it is from is the
+  server's own record of the sender, not anything a client sent.
+- "windows notification nahi chahiye": nothing of the system's is used.
+  It is a message in the room and a drawing in the game.
+- The brake: the same player once every 4 s, anybody once every 0.9 s.
+  Never a bot, yourself, somebody ready, somebody who has dropped, or a
+  room that is counting down or in a match.
+
+## Things to know before you play it
+- Extreme is now hard for an ordinary player: the scripted one gets a kill
+  about every two and a half minutes and dies four times a minute.
+- With buildings at 7 / 10 / 12 and no counter, you will not know how
+  close one is to falling. That is what was asked for.
+- At 10 m a vehicle blast no longer clears a street. Two frags on a bus
+  kill the people beside the bus.
+- A nudge is seen by the whole room, not only by the player nudged.
+- On a 768 px laptop the stage is 300 px tall: a full room is small on it.
+
+## Gates brought up to the new rules
+- verify-v220 (vehicle blast): its people stood at 30, 40, 51 and 80 m; they
+  stand at the same places scaled by the rule (10 / 50).
+- verify-v221 (buildings): 7 / 10 / 12; a hit carries no tally; the snapshot
+  is down-or-not.
+- verify-v219 (Extreme): three frags; the briefing text.
+- verify-v223 (line-up): its stylesheet check now ends where v2.25's begins.
+
+## Files
+- public/src/environment/world.js, effects/effects.js     debris
+- public/src/config/world.config.js, environment/structures.js,
+  server/lib/havoc.js, vehicles/vehicles.js               the numbers; no tally
+- server/lib/botai.js                                      Extreme
+- public/css/style.css, ui/lineup.js                       the frame
+- server.js, networking/net.js, ui/ui.js, ui/lineup.js,
+  audio/audio.js, css/style.css                            nudge
+- tools/verify-v225.js                                     48 checks (7 live)
+
 # v2.24.0 (build 59) — BOT OPS: WHO YOU ARE UP AGAINST (2026-12-04)
 
 v2.23's report offered one thing it had not built: "enemy operators as dark

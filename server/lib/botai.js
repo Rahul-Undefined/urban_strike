@@ -83,11 +83,24 @@ module.exports = function initBotAI(ctx) {
        and mines they carry (CFG.BOTOPS.ordnance, used by ordnance() below).
        `elite` is what Hard and Extreme have in common. Still true: a bullet
        does what a bullet does; difficulty is behaviour and kit. */
-    extreme: { label: 'EXTREME', react: [170, 300], turn: 12, err: 0.015, tau: 260, fov: 1.35, view: 115, detect: 2.8, flinch: 1.15,
-              memory: 26000, commsMs: 450, hearErr: 0.04, hurtErr: 1.5, headPct: 0.3, burst: [5, 10], pause: [110, 280],
-              scopeMul: 0.38, snipeSettle: 520, moveMul: 1.03, cover: 0.9, peek: 0.65, retreatHp: 45, flankK: 1.2,
-              crouchK: 1.0, strafe: [380, 850], maxShooters: 4, armorP: 1.0, vest: 2, vestUp: 0.7, helm: 2, helmP: 1.0, pool: 'all',
-              intelMs: 10000, intelErr: 6, reach: 1.9, elite: true, ordnance: 'extreme',
+    /* ===== v2.25 - EXTREME, AGAIN =====
+       Rahul: "Extreme mode pe bot kill fatafat aur fight tagda hona chahiye." Read as: they should kill YOU sooner and
+       the fight should be harder (their armour is as it was — a bullet still does what a bullet does).
+       Measured with tools/verify-bots.js's scripted player (walks, sees, shoots back; 24 simulated minutes, Urban Small):
+                        the player's K/D   kills he gets   he dies every
+         v2.19-2.24          0.16           11 in 18 min       15 s
+         v2.25               0.09           10 in 24 min       13 s      (5 s of each is the respawn, 2.5 s protection)
+       What changed: they fire about a third sooner after seeing you (110-210 ms, was 170-300), settle on you faster,
+       miss a fifth less, shoot longer bursts with shorter gaps, five of them may fire on one player (was four), a
+       squad shares what one of them sees in a quarter of a second, they know roughly where you are after 6 s out of
+       sight (was 10), they pull back later, and (CFG.BOTOPS.ordnance) they carry three frags and throw them half
+       again as often. A sharper setting still was tried (90-180 ms, six on one player): the scripted player went
+       4 kills to 78 deaths. That is not a fight; it was not kept. */
+    extreme: { label: 'EXTREME', react: [110, 210], turn: 15, err: 0.012, tau: 200, fov: 1.5, view: 125, detect: 3.4, flinch: 1.05,
+              memory: 30000, commsMs: 250, hearErr: 0.03, hurtErr: 1.0, headPct: 0.4, burst: [6, 12], pause: [80, 200],
+              scopeMul: 0.32, snipeSettle: 400, moveMul: 1.06, cover: 0.9, peek: 0.75, retreatHp: 35, flankK: 1.4,
+              crouchK: 1.0, strafe: [300, 700], maxShooters: 5, armorP: 1.0, vest: 2, vestUp: 0.7, helm: 2, helmP: 1.0, pool: 'all',
+              intelMs: 6000, intelErr: 4, reach: 2.1, elite: true, ordnance: 'extreme',
               count: (h) => Math.min(12, 4 + 2 * h) }
   };
   PROFILES.hard.elite = true;

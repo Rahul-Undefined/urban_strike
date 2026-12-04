@@ -147,6 +147,7 @@ var Lineup = (function () {
   var V = null, GUNS = ['ak47', 'm4a1', 'uzi', 'shotgun', 'sniper'], RIFLES = ['ak47', 'm4a1'];
   var READY = 0x5fe08a, FOV = 24, LIFE = 0.62;
   var foes = [], foeGlow = null, foeHaze = null, foeEl = null, foeRgb = '', foeEye = null, foeShown = -1;
+  var bubbles = [], menuEl = null, hoverId = null;
 
   function hash(str) { var h = 2166136261; str = String(str || ''); for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   function angDiff(a, b) { var d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; }
@@ -225,6 +226,10 @@ var Lineup = (function () {
       live = true; called = false; lastT = 0; lastDraw = 0; W = 0; H = 0;
       if (!screen) screen = document.getElementById('screen-lobby');
       screen.classList.add('lineup-on');
+      /* v2.25: with the stage up, the staging area is laid out to the window's height (style.css, .lineup-fit) */
+      menuEl = document.getElementById('menu-layer'); if (menuEl) menuEl.classList.add('lineup-fit');
+      if (document.body) document.body.classList.add('lineup-fit');     // (the music switch in the corner steps out of the READY button's way)
+      stage.addEventListener('dblclick', onDbl); stage.addEventListener('mousemove', onMove); stage.addEventListener('mouseleave', onLeave);
       raf = requestAnimationFrame(frame);
       return true;
     } catch (e) { fail('start threw: ' + (e && e.message)); return false; }
@@ -241,6 +246,13 @@ var Lineup = (function () {
   function stop() {
     var was = live;
     live = false; called = false; L = null; groupsNow = []; headEls = [];
+    try {
+      for (var bi = 0; bi < bubbles.length; bi++) if (bubbles[bi].el.parentNode) bubbles[bi].el.parentNode.removeChild(bubbles[bi].el);
+      bubbles = []; hoverId = null;
+      if (menuEl) menuEl.classList.remove('lineup-fit');
+      if (document.body) document.body.classList.remove('lineup-fit');
+      if (stage) { stage.removeEventListener('dblclick', onDbl); stage.removeEventListener('mousemove', onMove); stage.removeEventListener('mouseleave', onLeave); stage.style.cursor = ''; stage.removeAttribute('title'); }
+    } catch (e0) { /* teardown */ }
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     try {
       for (var id in actors) dropActor(actors[id]);
@@ -421,7 +433,7 @@ var Lineup = (function () {
         } else if (a.state === 'out') a.state = 'idle';
         a.tx = s.x; a.ty = s.y; a.tz = s.z; a.tyaw = s.yaw; a.line = s.line;
         if (a.ready !== !!p.ready) { a.ready = !!p.ready; a.pulse = 1; }
-        a.me = id === myId;
+        a.me = id === myId; a.bot = !!p.bot;
       }
       called = true;
       /* whoever is no longer on the list walks off the way they are nearest to */
@@ -516,6 +528,8 @@ var Lineup = (function () {
         a.yaw += angDiff(a.yaw, a.tyaw + Math.sin(lastT * 0.0006 + a.seed) * 0.05) * Math.min(1, dt * 6);
       }
       a.y += (a.ty - a.y) * Math.min(1, dt * 7);
+      /* nudged: they start, and look about (v2.25) */
+      if (a.poke > 0) { a.poke = Math.max(0, a.poke - dt * 1.1); a.yaw += Math.sin(lastT * 0.028) * 0.11 * a.poke; }
       /* weapon low until they are ready; up when they are */
       var rxT = a.ready ? 0.03 : -0.34;
       a.rx += (rxT - a.rx) * Math.min(1, dt * 6);
@@ -537,6 +551,11 @@ var Lineup = (function () {
     }
     for (var k = 0; k < 2; k++) if (glow[k]) glow[k].material.opacity += ((glow[k].userData.on ? 0.20 : 0) - glow[k].material.opacity) * Math.min(1, dt * 3);
     stepFoes(dt);
+    for (var bi = bubbles.length - 1; bi >= 0; bi--) {
+      var B = bubbles[bi]; B.t += dt;
+      if (B.t > 3.3 && !B.out) { B.out = true; B.el.classList.add('out'); }
+      if (B.t > 3.8 || !actors[B.id]) { if (B.el.parentNode) B.el.parentNode.removeChild(B.el); bubbles.splice(bi, 1); }
+    }
     /* the camera stands back far enough for everybody, and comes forward again when they leave */
     if (L) {
       var tanH = Math.tan(FOV * Math.PI / 360), need = (L.half + 0.42) / (tanH * (W / Math.max(1, H)));
@@ -565,7 +584,54 @@ var Lineup = (function () {
       if (h.low) { p = px(h.x, 0, 0); h.el.style.transform = 'translate3d(' + p[0].toFixed(1) + 'px,' + (p[1] + 54).toFixed(1) + 'px,0) translate(-50%,0)'; }
       else { p = px(h.x, (h.line ? BACK_Y : 0) + 2.02, h.line ? BACK_Z : 0); h.el.style.transform = 'translate3d(' + p[0].toFixed(1) + 'px,' + (p[1] - (h.line ? 26 : 4)).toFixed(1) + 'px,0) translate(-50%,-100%)'; }
     }
+    for (k = 0; k < bubbles.length; k++) {
+      a = actors[bubbles[k].id]; if (!a) continue;
+      p = px(a.x, a.y + 1.96, a.z);
+      bubbles[k].el.style.transform = 'translate3d(' + p[0].toFixed(1) + 'px,' + (p[1] - (a.line ? 30 : 6)).toFixed(1) + 'px,0) translate(-50%,-100%)';
+    }
     if (vsEl && L && L.vs) { p = px(0, 1.05, 0); vsEl.style.transform = 'translate3d(' + p[0].toFixed(1) + 'px,' + p[1].toFixed(1) + 'px,0) translate(-50%,-50%)'; }
+  }
+
+  /* ---------- v2.25: nudge ----------
+     pick: whose avatar is under this point of the stage (the nearest to the camera, if two overlap).
+     A double-click on an avatar is a double-click on that player (UI.tryNudge decides whether it is a nudge);
+     bubble: UI hands over the cloud, and it rides over that avatar's head for as long as it lasts. */
+  function pick(mx, my) {
+    if (!live || !cam || !W) return null;
+    var best = null, bz = -1e9, id, a, slotPx = Math.abs(px(SLOT, 0, 0)[0] - px(0, 0, 0)[0]);
+    for (id in actors) {
+      a = actors[id]; if (!a.seen || a.state === 'out') continue;
+      var f = px(a.x, a.y, a.z), h = px(a.x, a.y + 1.9, a.z), half = Math.max(16, slotPx * 0.42) * (a.line ? 0.86 : 1);
+      if (mx >= f[0] - half && mx <= f[0] + half && my >= h[1] - 8 && my <= f[1] + 8 && a.z > bz) { bz = a.z; best = id; }
+    }
+    return best;
+  }
+  function can(id) { var a = actors[id]; return !!(a && !a.ready && !a.me && !a.bot); }
+  function at(e) { var r = stage.getBoundingClientRect(); return pick(e.clientX - r.left, e.clientY - r.top); }
+  function onDbl(e) {
+    try {
+      if (e.target && e.target.closest && e.target.closest('li')) return;        // a plate: the list's own handler has it
+      var id = at(e);
+      if (id && can(id) && typeof UI !== 'undefined' && UI.tryNudge) { UI.tryNudge(id); e.preventDefault(); }
+    } catch (x) { /* a nudge is not worth a fault */ }
+  }
+  function onMove(e) {
+    try {
+      var id = (e.target && e.target.closest && e.target.closest('li')) ? null : at(e), ok = id && can(id) ? id : null;
+      if (ok === hoverId) return;
+      hoverId = ok; stage.style.cursor = ok ? 'pointer' : '';
+      if (ok) stage.title = 'Double-click to nudge: \u201cpress READY\u201d'; else stage.removeAttribute('title');
+    } catch (x) { }
+  }
+  function onLeave() { hoverId = null; if (stage) { stage.style.cursor = ''; stage.removeAttribute('title'); } }
+  function bubble(id, el) {
+    var a = actors[id];
+    if (!live || !a || !a.seen || a.state === 'out' || !el) return false;
+    for (var i = bubbles.length - 1; i >= 0; i--) if (bubbles[i].id === id) { if (bubbles[i].el.parentNode) bubbles[i].el.parentNode.removeChild(bubbles[i].el); bubbles.splice(i, 1); }   // one cloud a head
+    stage.appendChild(el); bubbles.push({ id: id, el: el, t: 0, out: false });
+    a.poke = 1; a.pulse = 1;
+    place();
+    return true;
   }
 
   function frame(t) {
@@ -585,7 +651,7 @@ var Lineup = (function () {
   }
 
   return {
-    sync: sync, stop: stop, isLive: function () { return live; },
+    sync: sync, stop: stop, isLive: function () { return live; }, bubble: bubble, pick: pick,
     layout: layout, SLOT: SLOT, LINE_MAX: LINE_MAX, SIDE_MAX: SIDE_MAX, VS_GAP: VS_GAP, BACK_Y: BACK_Y, BACK_Z: BACK_Z,
     foeLayout: foeLayout, FOE_MAX: FOE_MAX, FOE_STEP: FOE_STEP, _foes: function () { return foes; },
     _actors: function () { return actors; }, _layout: function () { return L; }, _cam: function () { return cam; }, _failed: function () { return failed; },

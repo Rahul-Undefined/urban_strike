@@ -887,8 +887,9 @@ var Vehicles = (function () {
   }
   function near(x, z, r) { return typeof PlayerCtl === 'undefined' || !PlayerCtl.pos || Math.hypot(PlayerCtl.pos.x - x, PlayerCtl.pos.z - z) <= r; }
   function structHit(msg) {
-    if (typeof FX !== 'undefined' && FX.structHit) FX.structHit(msg.p, msg.n, msg.of);
-    if (msg.p && near(msg.p[0], msg.p[2], 70) && typeof UI !== 'undefined' && UI.toast) UI.toast('BUILDING HIT \u00b7 ' + msg.n + ' / ' + msg.of);
+    /* v2.25: dust where the blast took masonry off, and nothing written on the screen — the tally is the server's
+       (Rahul: "uska notification on screen nahi chahiye woh backend pe hona chahiye") */
+    if (typeof FX !== 'undefined' && FX.structHit) FX.structHit(msg.p);
   }
   function structFall(id, box, pk, quiet) {
     if (typeof World === 'undefined' || !World.collapse) return;
@@ -942,13 +943,13 @@ var Vehicles = (function () {
       (pr.signs || []).forEach(function (n) { if (!n.m0) return; n.im.setMatrixAt(n.i, n.m0); n.im.instanceMatrix.needsUpdate = true; n.m0 = null; });
       pr.state = 0; pr.fire = null;
     }
-    havoc = snap ? { r: snap.r || 50, pendingFire: {} } : null;
+    havoc = snap ? { r: snap.r || 10, pendingFire: {} } : null;
     if (!snap) return;
     var i;
     /* v2.21: the buildings that are already down, first — a vehicle buried under one is not also drawn as a wreck */
     if (snap.st && typeof World !== 'undefined' && World.structs && World.structs()) {
       var SL = World.structs().list;
-      for (i = 0; i < snap.st.length && i < SL.length; i++) if (snap.st[i] >= SL[i].need) structFall(i, null, null, true);
+      for (i = 0; i < snap.st.length && i < SL.length; i++) if (snap.st[i]) structFall(i, null, null, true);   /* v2.25: 1 = down (the server keeps the tally) */
     }
     if (snap.pk) for (i = 0; i < snap.pk.length; i++) { if (snap.pk[i] === 1) propFire(i); else if (snap.pk[i] === 2 && propList[i] && propList[i].state !== 2) propWreck(i, true); }
     if (snap.fire) for (i = 0; i < snap.fire.length; i++) { var v = list[snap.fire[i]]; if (v) driveFire(v); else havoc.pendingFire[snap.fire[i]] = 1; }

@@ -224,12 +224,13 @@
     /* v2.20 (Rahul: "first drop mei car ya bus mei fire ... next blast mei blast ... uske 50m mei koi player raha toh dead"):
        Bot Ops only. reach: how close a blast must be to a vehicle's hull to count; killRadius: who dies when one goes up;
        chainReach / chainMs: an exploding vehicle is a blast to the vehicles this close to it, this much later. */
-    havoc: { reach: 5, killRadius: 50, chainReach: 8, chainMs: 280,
+    /* v2.25: killRadius 50 -> 10. Rahul: "Car blast mei kill ka radius 10m kar de same as building." */
+    havoc: { reach: 5, killRadius: 10, chainReach: 8, chainMs: 280,
       /* v2.21: buildings come down. On these maps only; a blast within structReach of one counts against it (3-5 by its
          size, structures.js); when it falls, everybody inside it or within structKill metres of it dies. */
       structMaps: ['urbansmall'], structReach: 4, structKill: 10 },
     ordnance: { extreme: {
-      frag: { frags: 2, range: [9, 34], every: [9000, 16000], gap: 5000, err: 2.6, kill: 0.5, outer: 0.5 },
+      frag: { frags: 3, range: [9, 34], every: [6000, 11000], gap: 3500, err: 2.3, kill: 0.5, outer: 0.5 },   /* v2.25: three each, half again as often (was 2, 9-16 s, 5 s apart) */
       mine: { mines: 2, every: [16000, 30000], spacing: 9, clear: 16, cap: { urban: 16, urbansmall: 10, killhouse: 5 } } } } };
 
   /* ===== v1.0j - THE ZONE SCHEDULE =====

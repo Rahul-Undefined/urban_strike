@@ -509,6 +509,8 @@ var AudioSys = (function () {
     o.start(t); o.stop(t + 2.5);
   }
   function uiClick() { tone(null, { type: 'square', f0: 1500, f1: 1000, dur: 0.03, vol: 0.1 }); }
+  /* v2.25: you have been nudged — two soft rising notes, a knock on the shoulder (in the game's own sound, nothing of the system's) */
+  function nudge() { tone(null, { type: 'sine', f0: 880, f1: 1175, dur: 0.09, vol: 0.16 }); tone(null, { type: 'sine', f0: 1175, f1: 1568, dur: 0.12, vol: 0.16, at: 0.12 }); }
   function death() {
     tone(null, { type: 'sawtooth', f0: 300, f1: 60, dur: 0.9, vol: 0.3 });
     noiseBurst(null, { f0: 800, f1: 120, dur: 0.7, vol: 0.25 });
@@ -742,6 +744,6 @@ var AudioSys = (function () {
     setIndoors: setIndoors,
     explosion: explosion, impact: impact, flesh: flesh, hitmark: hitmark,
     whoosh: whoosh, bounce: bounce, pinPull: pinPull, flashRing: flashRing,
-    uiClick: uiClick, death: death
+    uiClick: uiClick, nudge: nudge, death: death
   };
 })();

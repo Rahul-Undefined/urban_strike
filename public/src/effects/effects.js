@@ -1039,7 +1039,7 @@ var FX = (function () {
     var busy = blastBusy(), R = 15, T = blastAssets(), gy = groundBelow(pos); if (gy === null) gy = Math.max(0, pos.y - 1);
     var keep = blastQuality; if (busy < 1) blastQuality = function () { return keep() * busy; };
     try { explosion(pos, R); } finally { blastQuality = keep; }
-    var q = keep() * busy, i, c = new THREE.Vector3(pos.x, gy + 0.6, pos.z), L = Math.max(20, lethal || 50);
+    var q = keep() * busy, i, c = new THREE.Vector3(pos.x, gy + 0.6, pos.z), L = Math.max(8, lethal || 10);   /* v2.25: the ring is as wide as the rule (10 m now; it was held to at least 20) */
     /* the pressure ring, all the way out to where it stops killing */
     var rm = new THREE.MeshBasicMaterial({ color: 0xffe2b0, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     var ring = new THREE.Mesh(ringGeo, rm); ring.userData.sharedGeo = true; ring.position.set(pos.x, gy + 0.12, pos.z); ring.scale.setScalar(1);
@@ -1351,6 +1351,31 @@ var FX = (function () {
     var d = camera ? camera.position.distanceTo(c) : 99;
     shake(Math.max(0, 0.22 - d * 0.004));
   }
+  /* ===== v2.25 - NOTHING IS LEFT HANGING (the other half; the first is World.debrisFor) =====
+     A piece of masonry that has landed lies on SOMETHING. When a building comes down, every landed piece over its
+     footprint (and two metres round it) is asked what is under it now, and let down onto that. It does not matter
+     what it had been lying on — the building's roof, a wall or a canopy that went with it, a vehicle it buried. */
+  var _rsFrom = null, _rsDown = null, _rsM = null, _rsQ = null, _rsE = null, _rsS = null, _rsP = null;
+  function resettle(box) {
+    if (typeof World === 'undefined' || !World._decos || !World.rayHit || !box) return 0;
+    if (!_rsFrom) { _rsFrom = new THREE.Vector3(); _rsDown = new THREE.Vector3(0, -1, 0); _rsM = new THREE.Matrix4(); _rsQ = new THREE.Quaternion(); _rsE = new THREE.Euler(); _rsS = new THREE.Vector3(); _rsP = new THREE.Vector3(); }
+    var D = World._decos(), n = 0;
+    for (var i = 0; i < D.length; i++) {
+      var o = D[i], R = o && o.userData ? o.userData.rest : null, ch = false;
+      if (!R || !o.isInstancedMesh) continue;
+      for (var k = 0; k < R.length; k++) {
+        var F = R[k];
+        if (!F.done || F.x1 < box[0] - 2 || F.x1 > box[3] + 2 || F.z1 < box[2] - 2 || F.z1 > box[5] + 2) continue;
+        _rsFrom.set(F.x1, F.y1 + 0.05, F.z1);
+        var h = World.rayHit(_rsFrom, _rsDown, 90), y = (h && h.point ? h.point.y : 0) + F.s * 0.22;
+        if (y >= F.y1 - 0.2) continue;
+        F.y1 = y; n++; ch = true;
+        _rsM.compose(_rsP.set(F.x1, F.y1, F.z1), _rsQ.setFromEuler(_rsE.set(0, F.ry, 0)), _rsS.set(F.s, F.s, F.s)); o.setMatrixAt(k, _rsM);
+      }
+      if (ch) o.instanceMatrix.needsUpdate = true;
+    }
+    return n;
+  }
   function collapse(info) {
     if (!scene || typeof document === 'undefined' || !info) return;
     var T = blastAssets(), q = blastQuality(), b = info.box, w = b[3] - b[0], dp = b[5] - b[2], top = Math.max(3, info.top), i;
@@ -1390,6 +1415,7 @@ var FX = (function () {
         var kk = rnd(0.62, 1); deb.setColorAt(i, col.setRGB(kk, kk * 0.98, kk * 0.94));
       }
       World.addDeco(deb);
+      deb.userData.rest = fly;        /* v2.25: where each piece lies, so it can be let down when what it lies on goes (resettle) */
     }
     var mtx = new THREE.Matrix4(), qt = new THREE.Quaternion(), eu = new THREE.Euler(), v3 = new THREE.Vector3(), sc3 = new THREE.Vector3();
     var place = function (i, F, a) {                                              // a: seconds since it was thrown
@@ -1416,7 +1442,7 @@ var FX = (function () {
         s0: sz * 0.55, s1: sz * rnd(1.1, 1.6), ttl: rnd(5.5, 8.5), delay: 0.3 + i * 0.1, ramp: RAMP_FALL, floor: 1.2 });
     }
     /* ---- the director: one clock, the things that happen on it ---- */
-    var nCh = Math.max(3, Math.min(6, info.need + 1)), fired = 0, settled = false, landed = false, crump = false, rumble = 0, DUR = 7.5;
+    var nCh = Math.max(3, Math.min(6, info.need + 1)), fired = 0, settled = false, landed = false, crump = false, rumble = 0, DUR = 7.5, settles = 0;
     var clock = new THREE.Object3D();
     add(clock, DUR, function (en, t, dt) {
       var s = t * DUR, k, F;
@@ -1443,6 +1469,10 @@ var FX = (function () {
         if (moving) deb.instanceMatrix.needsUpdate = true;
         if (late) landed = true;
       }
+      /* v2.25: what was lying on this building, or on anything that went with it, comes down with it — once inside the
+         dust, and once more when everything of its own has landed */
+      if (settles === 0 && s >= 1.1) { settles = 1; resettle(info.box); }
+      if (settles === 1 && s >= 5.2) { settles = 2; resettle(info.box); }
       if (!settled && s >= 2.6) {
         settled = true; shake(near(0.3));
         if (mound) mound.scale.y = 1;
@@ -1589,7 +1619,7 @@ var FX = (function () {
     fire: fire, fireStop: fireStop, fireSplash: fireSplash, mineBlast: mineBlast, _fires: function () { return fires; },   /* v2.19 */
     vehicleBlast: vehicleBlast, smoker: smoker, hullFxReset: hullFxReset, _smokers: function () { return smokers; },   /* v2.20 */
     collapse: collapse, structHit: structHit,   /* v2.21: a building comes down */
-    flameJet: flameJet, aflame: aflame, jetsReset: jetsReset, gunKind: gunKind, _jets: function () { return jets; }, _later: function () { return later; },   /* v2.22 */
+resettle: resettle, flameJet: flameJet, aflame: aflame, jetsReset: jetsReset, gunKind: gunKind, _jets: function () { return jets; }, _later: function () { return later; },   /* v2.22 */
     explosion: explosion, smokeCloud: smokeCloud, reconFlare: reconFlare, reconBurst: reconBurst,   /* v2.3 */
     shake: shake, applyShake: applyShake,
     damageFlash: damageFlash, damageDirection: damageDirection,

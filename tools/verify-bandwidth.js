@@ -388,8 +388,23 @@ ok(pictures.length <= 2 && picBytes / 1024 <= PICTURE_BUDGET_KB,
                             stepping out and back                               2.4 KB
      style.css, index.html  the count in the corner; the manual line            0.2 KB
    610 KB measured. ~8,635 -> ~8,594 fresh loads per 5 GB. Serving scripts
-   with comments stripped (610 KB -> about 350 KB) still waits for a yes. */
-const GZ_BUDGET_KB = 611;
+   with comments stripped (610 KB -> about 350 KB) still waits for a yes. 
+   v2.25.0: 611 -> 618. Six asks in one message (debris left hanging; the
+   vehicle blast 50 -> 10 m; buildings 7/10/12 and their tally off the
+   screen; Extreme sharper; the staging area fitted to the window; nudge).
+   6.9 KB gz, itemised (measured per file against v2.24.0):
+     style.css              the frame that fits the window; the nudge cloud     1.9 KB
+     ui/ui.js               nudge: who may be nudged, the cloud, the READY beat  1.4 KB
+     ui/lineup.js           whose avatar is under the pointer; carrying a
+                            cloud over a head; the fit flag                     1.2 KB
+     environment/world.js   where a piece may come to rest (and why)            0.9 KB
+     effects.js             letting landed pieces down when a building goes     0.8 KB
+     structures, vehicles,  the new numbers, the hit with no tally, the nudge
+     net, audio, config,    call and its two notes, the manual
+     index.html                                                                 0.7 KB
+   617 KB measured. ~8,594 -> ~8,500 fresh loads per 5 GB. Serving scripts
+   with comments stripped (617 KB -> about 355 KB) still waits for a yes. */
+const GZ_BUDGET_KB = 618;
 ok(gz / 1024 <= GZ_BUDGET_KB,
   'first load is ' + (gz / 1024).toFixed(0) + ' KB gzipped (budget ' + GZ_BUDGET_KB + ' KB)' +
   '  → ' + Math.round(5 * 1024 * 1024 / (gz / 1024)).toLocaleString() + ' fresh loads per 5 GB');

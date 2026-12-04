@@ -101,7 +101,8 @@ console.log('--- B. the list is still the list ---');
   ok(/var groups = \[\], cur = null, rows = ul\.children;/.test(ln) && /if \(li\.classList\.contains\('hdr'\)\) \{ cur = \{ hdr: li, team: li\.getAttribute\('data-team'\)/.test(ln) && /var pid = li\.getAttribute\('data-pid'\);/.test(ln),
     'who stands with whom is READ BACK from the list the staging area has just built — the stage cannot show a different roster from the list');
   /* the fallback: nothing in the new block touches the list unless the stage is up */
-  const blk = css.slice(css.indexOf('v2.23 — THE STAGING AREA\'S LINE-UP'));
+  /* (the v2.23 block: what v2.25 added after it — the fit to the window, the nudge — is verify-v225's) */
+  const blk = css.slice(css.indexOf('v2.23 — THE STAGING AREA\'S LINE-UP'), css.indexOf('v2.25 — THE STAGING AREA FITS THE WINDOW'));
   const rules = blk.split('}').map(r => r.split('{')[0].trim()).filter(Boolean).filter(sel => !/^@|^from$|^to$|^\d|^0%/.test(sel) && !/^\/\*/.test(sel.replace(/\s+/g, ' ').replace(/^.*\*\/\s*/, '')) );
   const sels = []; rules.forEach(r => r.replace(/\/\*[\s\S]*?\*\//g, '').split(',').forEach(s => { s = s.trim(); if (s && !/^@/.test(s) && !/^(from|to|\d+%)/.test(s)) sels.push(s); }));
   const loose = sels.filter(s => /player-list|lobby-main|lobby-col|panel/.test(s) && !/lineup-on/.test(s));

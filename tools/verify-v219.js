@@ -204,7 +204,8 @@ console.log('--- D. Extreme ---');
   ok(X && X.cat === 'bots' && X.bots === 'extreme' && X.teams && X.maxPlayers === CFG.MODES.boh.maxPlayers && ['urbansmall', 'urban', 'killhouse'].every(m => X.mapAllow.indexOf(m) >= 0) && X.kit.frags === 8 && X.kit.mines === 10,
     'Bot Ops · Extreme is a mode: the bots category, the same three maps and the same 8 frags / 10 mines for the squad');
   ok(CFG.modesInCat('bots').join(',') === 'bom,boh,box', 'the SETUP list reads Medium, Hard, Extreme');
-  ok(O && O.frag.frags === 2 && O.frag.gap >= 5000 && O.frag.kill <= 0.5 && O.frag.outer <= 0.5 && O.mine.mines === 2 && O.mine.spacing >= 8 && O.mine.clear >= 12,
+  /* v2.25 ("Extreme mode pe bot kill fatafat aur fight tagda"): three frags a life, thrown half again as often (it was 2, and 5 s apart) */
+  ok(O && O.frag.frags === 3 && O.frag.gap >= 3000 && O.frag.every[0] >= 5000 && O.frag.kill <= 0.5 && O.frag.outer <= 0.5 && O.mine.mines === 2 && O.mine.spacing >= 8 && O.mine.clear >= 12,
     'what an Extreme operator carries, a life: ' + (O ? O.frag.frags + ' frags (kill radius ×' + O.frag.kill + ', never two at one player inside ' + O.frag.gap / 1000 + ' s) and ' + O.mine.mines + ' mines (' + O.mine.spacing + ' m apart, never within ' + O.mine.clear + ' m of a player)' : '?'));
 
   const Nav = require(path.join(ROOT, 'server/lib/botnav.js'))({ CFG, Bots });
@@ -416,7 +417,7 @@ console.log('--- F. the client, and the wiring ---');
   } catch (e) { threw = e.stack || e.message; }
   ok(!threw && typeof c.UI.updateLobby === 'function', 'the real ui.js renders a Bot Ops lobby, two endings and an ordinary lobby without throwing' + (threw ? ' [' + String(threw).slice(0, 300) + ']' : ''));
   ok(r.ops && r.threat === 'extreme' && r.level === 'EXTREME' && +r.host === CFG.botCountFor('urbansmall', 1) && r.pips === +r.host, 'choosing Bot Ops · Extreme turns the lobby into the briefing: threat EXTREME, ' + r.host + ' hostiles counted for a squad of one, a pip for each');
-  ok(/THEY CARRY/.test(r.rows || '') && /2 frags and 2 mines/.test(r.rows || '') && /8 frags/.test(r.rows || '') && /10 mines/.test(r.rows || '') && /WARNING/.test(r.rows || '') && /IT IS WON/.test(r.rows || ''), 'it says what they carry, what you carry, and how it is won — and Extreme adds the grenade warning');
+  ok(/THEY CARRY/.test(r.rows || '') && /3 frags and 2 mines/.test(r.rows || '') && /8 frags/.test(r.rows || '') && /10 mines/.test(r.rows || '') && /WARNING/.test(r.rows || '') && /IT IS WON/.test(r.rows || ''), 'it says what they carry, what you carry, and how it is won — and Extreme adds the grenade warning');
   ok(r.start === 'LAUNCH OPERATION' && /Bot Ops/.test(r.brief || '') && !/3 v 3/.test(r.brief || '') && r.names === 'none', 'the brief no longer calls it "Team Battle · 3 v 3"; the team-name boxes are gone; the button reads LAUNCH OPERATION');
   ok(r.win && r.win.cls && !r.win.hidden && /MISSION COMPLETE/.test(r.win.html) && r.win.title === 'MISSION COMPLETE' && />30<\/b><span>HOSTILES DOWN/.test(r.win.html) && />14<\/b><span>OPERATORS LOST/.test(r.win.html) && />7<\/b><span>KILLS BY BLAST/.test(r.win.html) && />4<\/b><span>KILLS BY MINE/.test(r.win.html),
     'a Bot Ops match the squad wins ends on the debrief: MISSION COMPLETE, 30 hostiles down, 14 operators lost, 7 by blast, 4 by mine — the squad\'s numbers, not the bots\'');

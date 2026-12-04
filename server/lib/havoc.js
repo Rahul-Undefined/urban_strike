@@ -51,7 +51,8 @@ module.exports = function initHavoc(ctx) {
   /* what a client needs to draw the room as it stands */
   function snapshot(room) {
     const H = room && room.havoc; if (!H) return null;
-    return { r: RULE().killRadius, pk: H.pk.slice(), fire: Object.keys(H.drv), wrecks: H.wrecks.slice(), st: H.st ? H.st.slice() : null };
+    /* st (v2.25): which structures are DOWN — 1 or 0 — not how many blasts each has taken: the tally does not leave the server */
+    return { r: RULE().killRadius, pk: H.pk.slice(), fire: Object.keys(H.drv), wrecks: H.wrecks.slice(), st: H.st ? H.st.map((v, i) => (v >= H.SR.list[i].need ? 1 : 0)) : null };
   }
   function boxDist(b, p) {
     const dx = Math.max(b[0] - p[0], 0, p[0] - b[3]), dy = Math.max(b[1] - p[1], 0, p[1] - b[4]), dz = Math.max(b[2] - p[2], 0, p[2] - b[5]);
@@ -126,7 +127,9 @@ module.exports = function initHavoc(ctx) {
       if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
       n++; H.st[i]++;
       if (down(H, i)) fall(room, by ? (room.players.get(by.id) || by) : null, i);
-      else io.to(room.code).emit('havoc', { t: 'hit', k: 's', id: i, n: H.st[i], of: L[i].need, p: pos.map(v => Math.round(v * 10) / 10) });
+      /* v2.25 — Rahul: "uska notification on screen nahi chahiye woh backend pe hona chahiye." How many it has taken, and
+         how many it will take, are the server's and stay here: a client is told only WHERE masonry came off (for the dust) */
+      else io.to(room.code).emit('havoc', { t: 'hit', k: 's', id: i, p: pos.map(v => Math.round(v * 10) / 10) });
     }
     return n;
   }

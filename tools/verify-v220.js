@@ -75,7 +75,10 @@ const alone = (P, i) => P.every((q, j) => j === i || boxGap(q.box, mid(P[i].box)
 /* ------------------------------------------------------------------ A */
 console.log('--- A. Bot Ops: fire, then the explosion ---');
 {
-  ok(HV && HV.killRadius === 50 && HV.reach === 5 && HV.chainReach >= 6 && HV.chainMs > 0, 'the rule\'s numbers: a blast within ' + HV.reach + ' m of a hull counts; an explosion kills to ' + HV.killRadius + ' m; it reaches the vehicles within ' + HV.chainReach + ' m of it ' + HV.chainMs + ' ms later');
+  /* v2.25: the kill radius is 10 m ("Car blast mei kill ka radius 10m kar de same as building"; it was 50). Every distance
+     below is the old scenario scaled by the rule — KR / 50 — so the same people stand inside and outside it. */
+  const KR = HV.killRadius, f = KR / 50, rd = (v) => Math.round(v);
+  ok(HV && HV.killRadius === 10 && HV.killRadius === HV.structKill && HV.reach === 5 && HV.chainReach >= 6 && HV.chainMs > 0, 'the rule\'s numbers (the same radius as a falling building, since v2.25): a blast within ' + HV.reach + ' m of a hull counts; an explosion kills to ' + HV.killRadius + ' m; it reaches the vehicles within ' + HV.chainReach + ' m of it ' + HV.chainMs + ' ms later');
   /* only in Bot Ops */
   const modes = Object.keys(CFG.MODES), onIn = modes.filter(id => { const md = CFG.MODES[id]; const M = match(id, md.mapLock || (md.mapAllow ? md.mapAllow[0] : 'urban')); return !!M.room.havoc; });
   ok(onIn.join(',') === 'bom,boh,box', 'it is live in Bot Ops Medium, Hard and Extreme and in no other mode [' + onIn.join(',') + ' of ' + modes.length + ']');
@@ -87,11 +90,11 @@ console.log('--- A. Bot Ops: fire, then the explosion ---');
   /* parked vehicles, on a map with nothing to drive */
   {
     const M = match('box', 'urbansmall'), H = M.room.havoc, P = H.parked;
-    ok(M.snap && M.snap.r === 50 && M.snap.pk.length === 42 && M.snap.pk.every(s => s === 0) && !M.room.veh, 'Urban Small has nothing to drive and 42 parked vehicles; all 42 are in the rule, whole at the start');
+    ok(M.snap && M.snap.r === KR && M.snap.pk.length === 42 && M.snap.pk.every(s => s === 0) && !M.room.veh, 'Urban Small has nothing to drive and 42 parked vehicles; all 42 are in the rule, whole at the start');
     const bi = P.findIndex((p, i) => p.kind === 'bus' && alone(P, i)), c = mid(P[bi].box);
-    const T = M.add('Thrower', 'a', c[0] + 30, c[2]), Mate = M.add('Mate', 'a', c[0] - 20, c[2] + 20), B1 = M.add('Bot1', 'b', c[0] + 10, c[2] - 30, { bot: true }),
-      Far = M.add('Far', 'b', c[0] + 51, c[2], { bot: true }), Prot = M.add('Prot', 'b', c[0], c[2] + 45, { bot: true, protUntil: M.clock.t + 9e5 }), Up = M.add('Up', 'b', c[0] + 5, c[2], { bot: true });
-    Up.pos = [c[0] + 5, 30, c[2]];
+    const T = M.add('Thrower', 'a', c[0] + 30 * f, c[2]), Mate = M.add('Mate', 'a', c[0] - 20 * f, c[2] + 20 * f), B1 = M.add('Bot1', 'b', c[0] + 10 * f, c[2] - 30 * f, { bot: true }),
+      Far = M.add('Far', 'b', c[0] + KR + 1, c[2], { bot: true }), Prot = M.add('Prot', 'b', c[0], c[2] + 45 * f, { bot: true, protUntil: M.clock.t + 9e5 }), Up = M.add('Up', 'b', c[0] + 5 * f, c[2], { bot: true });
+    Up.pos = [c[0] + 5 * f, c[1] + 30 * f, c[2]];
     const at = [P[bi].box[3] + 2, 1, c[2]];
     ok(M.Havoc.blast(M.room, T, [P[bi].box[3] + 6.5, 1, c[2]], 'frag') === 0 && H.pk[bi] === 0, 'a blast 6.5 m from the hull does not count');
     const n1 = M.Veh.blastAt(M.room, T, at, 'frag'), e1 = M.hv();
@@ -102,13 +105,13 @@ console.log('--- A. Bot Ops: fire, then the explosion ---');
     M.Veh.blastAt(M.room, T, at, 'frag');
     const e2 = M.hv()[1];
     ok(H.pk[bi] === 2 && e2 && e2.t === 'boom' && e2.k === 'p' && e2.id === bi && Array.isArray(e2.p) && e2.mark && e2.mark[4] === 1, 'the SECOND blows it up: a "boom" for the room with where, and the burn it leaves');
-    ok(!B1.alive && !Up.alive && !Prot.alive && Far.alive, 'every operator within 50 m is dead — 30 m up a building, or under spawn protection, makes no difference — and the one at 51 m is not');
-    ok(!T.alive && !Mate.alive, '"koi bhi player ho dead": the thrower at 30 m and a squad-mate at 28 m are dead too');
+    ok(!B1.alive && !Up.alive && !Prot.alive && Far.alive, 'every operator within ' + KR + ' m is dead — ' + rd(30 * f) + ' m up a building, or under spawn protection, makes no difference — and the one at ' + (KR + 1) + ' m is not');
+    ok(!T.alive && !Mate.alive, '"koi bhi player ho dead": the thrower at ' + rd(30 * f) + ' m and a squad-mate at ' + rd(28.3 * f) + ' m are dead too');
     const dd = M.deaths();
     ok(T.kills === 3 && T.blastKills === 3 && dd.filter(d => d.killerId === 'Thrower' && d.victimId !== 'Thrower').length === 3 && dd.every(d => d.weapon === 'vehicle'),
       'the thrower is credited the three operators (BLAST kills), not himself and not his squad-mate; every death reads "vehicle"');
     const hvT = dd.find(d => d.victimId === 'Thrower'), hvB = dd.find(d => d.victimId === 'Bot1');
-    ok(hvT && hvT.hv === 30 && hvT.self && hvB && hvB.hv === Math.round(Math.hypot(10, 30)) && !hvB.self, 'and each death carries how far from the vehicle they stood (30 m, 32 m), for the screen that tells them what happened');
+    ok(hvT && Math.abs(hvT.hv - 30 * f) <= 1 && hvT.self && hvB && Math.abs(hvB.hv - Math.hypot(10, 30) * f) <= 1 && !hvB.self, 'and each death carries how far from the vehicle they stood (' + (hvT && hvT.hv) + ' m, ' + (hvB && hvB.hv) + ' m), for the screen that tells them what happened');
     ok(M.Havoc.blast(M.room, T, at, 'frag') === 0, 'a wreck takes nothing more');
     const s2 = M.Havoc.snapshot(M.room);
     ok(s2.pk[bi] === 2 && s2.pk.filter(s => s === 2).length >= 1, 'somebody who joins now is sent the wreck (Havoc.snapshot)');
@@ -138,7 +141,7 @@ console.log('--- A. Bot Ops: fire, then the explosion ---');
   /* driving vehicles */
   {
     const M = match('box', 'urban'), H = M.room.havoc, car = M.room.veh.list.find(v => v.type === 'car'), id = car.id;
-    const D = M.add('Driver', 'a'), T = M.add('T', 'b', car.x, car.z + 400, { bot: true }), Near = M.add('Near', 'a', car.x + 40, car.z), Far = M.add('Far', 'a', car.x + 80, car.z);
+    const D = M.add('Driver', 'a'), T = M.add('T', 'b', car.x, car.z + 400, { bot: true }), Near = M.add('Near', 'a', car.x + 40 * f, car.z), Far = M.add('Far', 'a', car.x + 80 * f, car.z);
     D.pos = [car.x + 1.2, car.y + 1, car.z]; M.Veh.enter(M.room, D, { id: car.id }); D.pos = [car.x, car.y + 0.9, car.z];
     const h0 = car.hp, at = [car.x + 1.6, car.y + 0.5, car.z];
     M.Veh.blastAt(M.room, T, at, 'frag');
@@ -148,14 +151,14 @@ console.log('--- A. Bot Ops: fire, then the explosion ---');
     M.Veh.blastAt(M.room, T, at, 'frag');
     const boom = M.hv().find(e => e.t === 'boom' && e.k === 'd');
     ok(M.room.veh.list.indexOf(car) < 0 && boom && boom.id === id && boom.w && boom.w[0] === 'car' && M.ev.some(e => e[0] === 'vehBoom' && e[1].id === id) && !H.drv[id], 'the second ends it: vehBoom as ever, and a havoc "boom" carrying the husk it leaves');
-    ok(!D.alive && !Near.alive && Far.alive && T.kills === 2 && T.blastKills >= 2, 'the driver dies with it, a squad-mate 40 m away dies, one 80 m away does not; the operator that did it has both kills');
+    ok(!D.alive && !Near.alive && Far.alive && T.kills === 2 && T.blastKills >= 2, 'the driver dies with it, a squad-mate ' + rd(40 * f) + ' m away dies, one ' + rd(80 * f) + ' m away does not; the operator that did it has both kills');
     ok(H.wrecks.length === 1 && M.Havoc.snapshot(M.room).wrecks[0][0] === 'car', 'and the husk is on the list a late joiner is sent');
     { const dd2 = M.deaths(), dD = dd2.find(d => d.victimId === 'Driver'), dN = dd2.find(d => d.victimId === 'Near');
-      ok(dD && dD.hv == null && dN && dN.hv === 40, 'the driver\'s death is the old one (aboard when it blew); the squad-mate\'s says 40 m'); }
+      ok(dD && dD.hv == null && dN && Math.abs(dN.hv - 40 * f) <= 1, 'the driver\'s death is the old one (aboard when it blew); the squad-mate\'s says ' + (dN && dN.hv) + ' m'); }
     /* bullets */
-    const bike = M.room.veh.list.find(v => v.type === 'bike'), S = M.add('Shooter', 'a', bike.x + 20, bike.z), By = M.add('Bystander', 'b', bike.x - 30, bike.z, { bot: true });
+    const bike = M.room.veh.list.find(v => v.type === 'bike'), S = M.add('Shooter', 'a', bike.x + 20 * f, bike.z), By = M.add('Bystander', 'b', bike.x - 30 * f, bike.z, { bot: true });
     for (let k = 0; k < 80 && M.room.veh.list.indexOf(bike) >= 0; k++) { M.clock.t += 400; M.Veh.hit(M.room, S, { id: bike.id, w: 'ak47', n: 1 }); }
-    ok(M.room.veh.list.indexOf(bike) < 0 && !By.alive && !S.alive, 'a vehicle shot to pieces explodes by the same rule: the operator 30 m off is dead, and so is the shooter at 20 m');
+    ok(M.room.veh.list.indexOf(bike) < 0 && !By.alive && !S.alive, 'a vehicle shot to pieces explodes by the same rule: the operator ' + rd(30 * f) + ' m off is dead, and so is the shooter at ' + rd(20 * f) + ' m');
   }
   /* what else is a blast */
   {
@@ -222,7 +225,7 @@ console.log('--- C. the client: a copy burnt, and made whole ---');
     const P = Vh._props(), paint = P[1].inst.find(n => n.layer === 'paint'), matt = P[1].inst.find(n => n.layer === 'matt');
     const col = (n) => { const c = new THREE.Color(); n.im.getColorAt(n.i, c); return c.getHex(); }, mtx = (n) => { const m = new THREE.Matrix4(); n.im.getMatrixAt(n.i, m); return m.elements.slice(); };
     r.c0 = col(paint); r.m0 = mtx(paint); r.matt0 = col(matt); r.other0 = col(P[2].inst.find(n => n.layer === 'paint'));
-    Vh.havocStart({ r: 50, pk: [0, 0, 0], fire: [], wrecks: [] });
+    Vh.havocStart({ r: CFG.BOTOPS.havoc.killRadius, pk: [0, 0, 0], fire: [], wrecks: [] });
     Vh.onHavoc({ t: 'fire', k: 'p', id: 1 });
     r.fire = { state: P[1].state, fires: fx.fires.length, at: fx.fires[0] && fx.fires[0].p, opt: fx.fires[0] && fx.fires[0].o, same: col(paint) === r.c0 };
     Vh.onHavoc({ t: 'boom', k: 'p', id: 1, p: [20, 1, 5], mark: [0, 20, 0, 5, 1, 8.5] });
@@ -230,7 +233,7 @@ console.log('--- C. the client: a copy burnt, and made whole ---');
       sign: P[1].signs.every(n => { const m = new THREE.Matrix4(); n.im.getMatrixAt(n.i, m); return m.elements[0] === 0 && m.elements[5] === 0; }), other: col(P[2].inst.find(n => n.layer === 'paint')) === r.other0 && P[2].state === 0,
       after: fx.fires.length };
     /* a late joiner: one burning, one a wreck, a husk of a driving sedan */
-    Vh.havocStart({ r: 50, pk: [1, 0, 2], fire: [], wrecks: [['car', 40, 0, 9, 0.5, 7]] });
+    Vh.havocStart({ r: CFG.BOTOPS.havoc.killRadius, pk: [1, 0, 2], fire: [], wrecks: [['car', 40, 0, 9, 0.5, 7]] });
     r.late = { s: P.map(p => p.state).join(''), restored: col(paint) === r.c0 && mtx(paint).every((v, i) => Math.abs(v - r.m0[i]) < 1e-6) && col(matt) === r.matt0, husks: Vh._husks().length, blasts: fx.blasts.length, wreck2: col(P[2].inst.find(n => n.layer === 'paint')) !== r.other0 };
     /* the black-screen rescue: the world (and every parked copy) is rebuilt under the match */
     const snap = Vh.havocSnap();
@@ -248,10 +251,10 @@ console.log('--- C. the client: a copy burnt, and made whole ---');
   ok(r.fire && r.fire.state === 1 && r.fire.fires === 1 && r.fire.same && Math.abs(r.fire.at[0] - 20) < 1e-9 && r.fire.opt.bare && hu && hu.hl > 1.6 && hu.hl < 2.8 && hu.hw > 0.7 && hu.hw < 1.3 && hu.top > 1.1 && hu.top < 1.9 && hu.ry === 1.1,
     '"fire": a fire the shape of that vehicle — a sedan\'s length, width and height, turned as it is parked — with no burn-zone marking on the ground, and the vehicle itself not yet changed' + (hu ? ' [' + hu.hw.toFixed(2) + ' x ' + hu.hl.toFixed(2) + ' x ' + hu.top.toFixed(2) + ']' : ''));
   ok(r.boom && r.boom.state === 2 && r.boom.c !== r.c0 && r.boom.c < 0x303030 && r.boom.matt !== r.matt0 && r.boom.moved && r.boom.y < 0 && r.boom.sign, '"boom": its copy is burnt black, settled lower and leaning, its number plates gone');
-  ok(r.boom && r.boom.stops === 1 && r.boom.blast && r.boom.blast[3] === 50 && r.boom.smokers === 1 && r.boom.mark && r.boom.after === 2 && fx.fires[1].o.hull && fx.fires[1].o.k < 1 && fx.fires[1].sec < 60, 'the vehicle blast is drawn with the 50 m it kills to, the wreck starts to smoke, the ground is marked, and what is left burns down');
+  ok(r.boom && r.boom.stops === 1 && r.boom.blast && r.boom.blast[3] === CFG.BOTOPS.havoc.killRadius && r.boom.smokers === 1 && r.boom.mark && r.boom.after === 2 && fx.fires[1].o.hull && fx.fires[1].o.k < 1 && fx.fires[1].sec < 60, 'the vehicle blast is drawn with the ' + CFG.BOTOPS.havoc.killRadius + ' m it kills to, the wreck starts to smoke, the ground is marked, and what is left burns down');
   ok(r.boom && r.boom.other, 'the sedan beside it is untouched: one copy in the instanced mesh changes, not the mesh');
   ok(r.late && r.late.s === '102' && r.late.restored && r.late.wreck2 && r.late.husks === 1 && r.late.blasts === 1, 'joining late (or the next match): the state arrives whole — burning, whole, wreck, and a husk — the vehicle burnt last time is whole again, and nothing explodes on arrival');
-  ok(r.snap && r.snap.pk === '102' && r.snap.wrecks === 1 && r.snap.r === 50 && r.redo && r.redo.before === '000' && r.redo.after === '102' && r.redo.reset === 1 && r.redo.fires === 1 && r.redo.smokers === 2 && r.redo.husks === 1 && r.redo.burnt && r.redo.blasts === 1,
+  ok(r.snap && r.snap.pk === '102' && r.snap.wrecks === 1 && r.snap.r === CFG.BOTOPS.havoc.killRadius && r.redo && r.redo.before === '000' && r.redo.after === '102' && r.redo.reset === 1 && r.redo.fires === 1 && r.redo.smokers === 2 && r.redo.husks === 1 && r.redo.burnt && r.redo.blasts === 1,
     'if the display has to be rebuilt mid-match (the black-screen rescue), the rebuilt vehicles get their state back: burning, whole, wreck, husk — quietly' + (r.redo ? '' : ' [' + JSON.stringify(r.snap) + ']'));
   ok(r.off && !r.off.on && r.off.s === '000' && r.off.husks === 0 && r.off.whole, 'and a match that is not Bot Ops starts with every vehicle whole and no husks');
 }
@@ -361,7 +364,7 @@ console.log('--- D. the wiring ---');
     A.emit('setReady', { v: true }); await wait(300); A.emit('startMatch');
     for (let i = 0; i < 100 && !(st.start && st.spawn); i++) await wait(100);
     if (!st.start || !st.spawn) { ok(false, 'the Bot Ops match started'); return done(); }
-    ok(st.start.havoc && st.start.havoc.r === 50 && st.start.havoc.pk.length === 42 && st.start.havoc.pk.every(s => s === 0), 'matchStart tells a Bot Ops client the rule is on: 50 m, 42 parked vehicles, all whole');
+    ok(st.start.havoc && st.start.havoc.r === CFG.BOTOPS.havoc.killRadius && st.start.havoc.pk.length === 42 && st.start.havoc.pk.every(s => s === 0), 'matchStart tells a Bot Ops client the rule is on: ' + CFG.BOTOPS.havoc.killRadius + ' m, 42 parked vehicles, all whole');
     const P = Bots.parkedFor('urbansmall'), me = (st.spawn.pos || st.spawn.p).slice();
     /* the parked vehicle furthest from where I stand that a blast report may still reach (160 m), and more than 50 m off */
     let bi = -1, bd = 0; P.forEach((p, i) => { const d = Math.hypot(p.x - me[0], p.z - me[2]); if (alone(P, i) && d > 62 && d < 150 && d > bd) { bd = d; bi = i; } });
@@ -376,7 +379,7 @@ console.log('--- D. the wiring ---');
     A.emit('throw', { type: 'frag', o: me, v: [0, 5, 0], f: 1.5 }); await wait(120); A.emit('blast', { p: at, w: 'frag' }); await until(() => st.hv.some(e => e.t === 'boom'), 3000); await wait(150);
     const boom = st.hv.find(e => e.t === 'boom');
     /* (an operator may find me and shoot me while this runs — that is not the vehicle's doing) */
-    ok(boom && boom.id === bi && boom.mark && !st.deaths.some(d => d.victimId === A.id && d.weapon === 'vehicle'), 'the second: it blows up — and I, more than 50 m off, am not killed by it' + (boom ? '' : ' [havoc messages: ' + JSON.stringify(st.hv).slice(0, 200) + ']'));
+    ok(boom && boom.id === bi && boom.mark && !st.deaths.some(d => d.victimId === A.id && d.weapon === 'vehicle'), 'the second: it blows up — and I, more than 60 m off, am not killed by it' + (boom ? '' : ' [havoc messages: ' + JSON.stringify(st.hv).slice(0, 200) + ']'));
     const J = await mk(); let late = null; J.on('matchStart', d2 => { late = d2; });
     await ack(J, 'joinRoom', { name: 'Late', code: res.code });
     for (let i = 0; i < 30 && !late; i++) await wait(100);

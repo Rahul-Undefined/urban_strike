@@ -36,6 +36,7 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   var GAP = 0.3, MIN_TOP = 2.6, MIN_AREA = 12, CELL = 1, TIER = 0.4, MAX_TIER = 6, MARGIN = 0.5;
+  var NEED = [7, 10, 12];   // blasts a small / middling / big structure takes before it falls (v2.25)
 
   function find(cols, opts) {
     opts = opts || {};
@@ -91,7 +92,9 @@
     var gw = Math.ceil(2 * B / CELL), gd = gw, owner = new Int16Array(gw * gd), member = new Int16Array(cols.length);
     for (j = 0; j < list.length; j++) {
       o = list[j]; o.id = j; o.top = o.box[4]; o.base = 0; o.cells = []; o.extra = [];   /* (base: these maps stand on flat ground at 0) */
-      o.need = o.area < 60 ? 3 : o.area < 250 ? 4 : 5;
+      /* v2.25: 3 / 4 / 5 -> 7 / 10 / 12. Rahul: "Building ka blast 6 se badha ke 12 kar de and similar ratio mei kar de" —
+         the biggest takes twelve, the others in the proportion they had (12 x 3/5, 12 x 4/5). */
+      o.need = o.area < 60 ? NEED[0] : o.area < 250 ? NEED[1] : NEED[2];
       for (p = 0; p < o.cols.length; p++) {
         i = o.cols[p]; member[i] = j + 1; c = cols[i];
         a0 = Math.max(0, Math.floor((c[0] - MARGIN + B) / CELL)); a1 = Math.min(gw - 1, Math.floor((c[3] + MARGIN + B) / CELL));
@@ -180,5 +183,5 @@
     }
     return out;
   }
-  return { find: find, at: at, near: near, dist: dist, rubble: rubble, levels: levels, debris: debris, rng: rng, TIER: TIER, MIN_TOP: MIN_TOP };
+  return { find: find, at: at, near: near, dist: dist, rubble: rubble, levels: levels, debris: debris, rng: rng, TIER: TIER, MIN_TOP: MIN_TOP, NEED: NEED };
 });

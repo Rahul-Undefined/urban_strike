@@ -340,6 +340,8 @@ var Net = (function () {
        Every 5..1 tick was emitted by the server and dropped on the floor. */
     s.on('countdown', function (d) { UI.setCountdown(d.n); });
 
+    /* v2.25: somebody in the room nudged somebody who has not readied — a bubble over that avatar, on every screen */
+    s.on('nudge', function (d) { try { if (typeof UI !== 'undefined' && UI.nudge) UI.nudge(d, myIdV); } catch (eN) { } });
     s.on('lobby', function (d) {
       roster = d.players;
       roomCode = d.code;
@@ -1308,6 +1310,7 @@ var Net = (function () {
     kickPlayer: function (id) { if (socket) socket.emit('kickPlayer', { id: id }, function (r) { if (r && !r.ok && r.err) UI.toast(r.err, true); }); },
     shuffleTeams: function () { if (socket) socket.emit('shuffleTeams'); },   // v8.37
     setReady: function (v) { if (socket) socket.emit('setReady', { v: !!v }); },
+    nudge: function (id) { if (socket && id) socket.emit('nudge', { id: String(id) }); },   /* v2.25: "press READY" — the server says who it is from */
     peerName: function (id) { var r = remotes[id]; return (r && r.name) || 'Player'; },
     bindGameplayEvents: bindGameplayEvents,
     updateRemotes: updateRemotes,

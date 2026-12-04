@@ -1368,7 +1368,7 @@ var World = (function () {
                       colliders are put out of reach, and the mound it leaves goes in — as colliders you can walk up,
                       0.4 m a step, and as one mesh;
        _altered       the next match on this map rebuilds it, whole. */
-  var structs = null, structFx = null, rubbleMats = null, solidAt = null;
+  var structs = null, structFx = null, rubbleMats = null, solidAt = null, decos = [];
   function structsInit(mapId) {
     structs = null; structFx = null; solidAt = null;
     if (typeof Structures === 'undefined' || !mapId) return null;
@@ -1432,14 +1432,18 @@ var World = (function () {
       var q = boxes[i]; t = RUBBLE_TINT[(i + id) % 4]; var k = 0.9 + rn() * 0.16;
       pushBox(G, (q[0] + q[3]) / 2, (q[1] + q[4]) / 2, (q[2] + q[5]) / 2, q[3] - q[0], q[4] - q[1], q[5] - q[2], 0, 0, 0, t[0] * k, t[1] * k, t[2] * k, true);
     }
+    /* v2.25: a structure with nothing on the ground (Urban Small has one: a canopy 5 m up, structure 20) has no cells
+       and no heap. It used to get twelve slabs "at" cells[undefined] — a mesh of NaNs, drawn nowhere, and an error from
+       three.js the first time the camera looked that way. It gets no mesh. */
+    if (!S.cells || !S.cells.length) { if (!boxes.length) return null; }
     /* what lies on it: broken slabs at every angle, and the steel that was inside them. Seen, not stood on. */
-    var Lv = Structures.levels(structs, id).d, cells = S.cells, nSlab = Math.max(12, Math.min(84, Math.round(cells.length / 3.2)));
+    var Lv = Structures.levels(structs, id).d, cells = S.cells || [], nSlab = cells.length ? Math.max(12, Math.min(84, Math.round(cells.length / 3.2))) : 0;
     for (i = 0; i < nSlab; i++) {
       var c = cells[(rn() * cells.length) | 0], a = c % gw, b2 = (c - a) / gw, top = (Lv[c] || 1) * Structures.TIER;
       var w = 0.6 + rn() * 1.5, h = 0.12 + rn() * 0.22, d = 0.5 + rn() * 1.3; t = RUBBLE_TINT[(rn() * RUBBLE_TINT.length) | 0]; var kk = 0.82 + rn() * 0.3;
       pushBox(G, a - B + rn(), top + h * 0.15, b2 - B + rn(), w, h, d, rn() * 6.2832, (rn() - 0.5) * 0.5, (rn() - 0.5) * 0.5, t[0] * kk, t[1] * kk, t[2] * kk);
     }
-    var nBar = Math.max(6, Math.min(26, Math.round(cells.length / 14)));
+    var nBar = cells.length ? Math.max(6, Math.min(26, Math.round(cells.length / 14))) : 0;
     for (i = 0; i < nBar; i++) {
       var c2 = cells[(rn() * cells.length) | 0], a2 = c2 % gw, b3 = (c2 - a2) / gw, top2 = (Lv[c2] || 1) * Structures.TIER, len = 0.7 + rn() * 1.1;
       pushBox(G, a2 - B + rn(), top2 + len * 0.3, b3 - B + rn(), 0.05, len, 0.05, rn() * 6.2832, (rn() - 0.5) * 1.5, (rn() - 0.5) * 1.5, 0.23, 0.16, 0.13);
@@ -1491,18 +1495,39 @@ var World = (function () {
     var boxes = Structures.rubble(structs, id), mound = null;
     for (i = 0; i < boxes.length; i++) colliders.push([boxes[i][0], boxes[i][1], boxes[i][2], boxes[i][3], boxes[i][4], boxes[i][5], 0]);
     buildGrid();
-    try { mound = moundMesh(id, boxes); if (scene) scene.add(mound); } catch (e) { mound = null; if (typeof console !== 'undefined') console.error('[rubble]', e); }
+    try { mound = moundMesh(id, boxes); if (scene && mound) scene.add(mound); } catch (e) { mound = null; if (typeof console !== 'undefined') console.error('[rubble]', e); }
     var top = 0; for (i = 0; i < boxes.length; i++) if (boxes[i][4] > top) top = boxes[i][4];
     return { id: id, box: S.box.slice(), top: S.top, area: S.area, need: S.need, pieces: pieces, mound: mound, moundTop: top,
       center: [(S.box[0] + S.box[3]) / 2, 0, (S.box[2] + S.box[5]) / 2] };
   }
   /* where the pieces thrown out of it land: [x, y, z, size, turn], y on whatever is under them now */
+  /* ===== v2.25 - NOTHING IS LEFT HANGING =====
+     Rahul, with a screenshot of a flattened district and bits of masonry standing in the sky over it: "jab building
+     fall ho raha h toh kuch kuch debris hawa mei reh raha h."
+     WHY. A falling building throws pieces up to 55 m, and each was put down on whatever a ray from above found
+     there — very often the ROOF of the building next door. When that building fell in its turn, the pieces it had
+     been carrying stayed where its roof had been. One building down: nothing wrong. A district down: a sky full of it.
+     THE RULE NOW. A piece comes to rest only where nothing can be taken from under it:
+       - on the ground (anything up to 0.9 m: a kerb, a slab);
+       - or on the rubble of a building that is already down.
+     Never on a building that still stands, a vehicle, a container or a canopy. A piece whose landing place is refused
+     is pulled in along its line of flight towards the building it came from (whose own rubble always takes it). */
+  var REST_TRY = [1, 0.82, 0.64, 0.48, 0.34, 0.2, 0.08];
+  function restAt(x, z, from, down) {
+    from.set(x, 40, z);
+    var hit = rayHit(from, down, 60), y = hit && hit.point ? hit.point.y : 0, own = Structures.at(structs, x, z);
+    if (own >= 0) return structs.list[own].down && y <= 3.2 ? y : null;   // rubble, yes; a standing roof (or a crane over the rubble), no
+    return y <= 0.9 ? y : null;
+  }
   function debrisFor(id, n) {
     if (!structs || !structs.list[id]) return [];
     var D = Structures.debris(structs, id, n), out = [], from = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0);
+    var b = structs.list[id].box, cx = (b[0] + b[3]) / 2, cz = (b[2] + b[5]) / 2;
     for (var i = 0; i < D.length; i++) {
-      from.set(D[i][0], 40, D[i][1]); var hit = rayHit(from, down, 60);
-      out.push([D[i][0], hit && hit.point ? hit.point.y : 0, D[i][1], D[i][2], D[i][3]]);
+      for (var k = 0; k < REST_TRY.length; k++) {
+        var x = cx + (D[i][0] - cx) * REST_TRY[k], z = cz + (D[i][1] - cz) * REST_TRY[k], y = restAt(x, z, from, down);
+        if (y !== null) { out.push([x, y, z, D[i][2], D[i][3]]); break; }
+      }
     }
     return out;
   }
@@ -1578,7 +1603,8 @@ var World = (function () {
     /* v2.21: buildings that come down (see collapse, above) */
     _structsInit: structsInit, _structTag: structTag, _structMerged: function (res) { structFx = res && res.ranges ? { ranges: res.ranges, loose: res.loose || {} } : null; },
     structs: function () { return structs; }, collapse: collapse, debrisFor: debrisFor, rubbleMaterials: rubbleMaterials,
-    addDeco: function (o) { if (scene && o) scene.add(o); return o; },
+    addDeco: function (o) { if (scene && o) { scene.add(o); decos.push(o); } return o; },
+    _decos: function () { return decos; }, _restAt: restAt,   /* v2.25: what has been left lying about (tools and the debris check read it) */
     _altered: false,
     _rebuildGrid: function () { buildGrid(); },
     /* Test-only: drop the grid so the linear fallback can be benchmarked and
@@ -1660,6 +1686,7 @@ var World = (function () {
          verify-collision the first time that gate reset a map twice. */
       colliders.length = 0; grid = null;   // v10: a stale grid indexes a dead map
       structs = null; structFx = null; solidAt = null; World._altered = false;   /* v2.21 */
+      decos.length = 0;                                                            /* v2.25: the old map's litter went with its scene */
       stairs.length = 0;
       minimapShapes.length = 0; minimapGround.length = 0;
       if (World._lampSpots) World._lampSpots.length = 0;
